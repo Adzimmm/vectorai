@@ -27,6 +27,8 @@
 //! how the window's frames reach the display (`presentation`).
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
+/// Adzim, the AI panel (AdzimKraf fork-only).
+mod adzim_panel;
 mod automation_args;
 #[cfg(test)]
 mod build_channel;
