@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Build VektorKraf.app (VectorCraft, the AdzimKraf fork, with Adzim's panel) and install it, so it shows in Spotlight
+# Build VectorAI.app (VectorCraft, the AdzimKraf fork, with Adzim's panel) and install it, so it shows in Spotlight
 # and Launchpad.
 #   adzim/make_app.sh [--skip-build] [--dest /Applications]
 # Signed ad hoc: for this Mac only. Low parallelism, for an 8 GB Mac.
@@ -13,16 +13,16 @@ cd "$ROOT"
 (( SKIP )) || CARGO_BUILD_JOBS=2 cargo build --release -p vectorcraft -p vectorcraft-cli
 VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
 SHA=$(git rev-parse HEAD)
-WORK=$ROOT/target/vektorkraf-app; APP=$WORK/VektorKraf.app
+WORK=$ROOT/target/vektorkraf-app; APP=$WORK/VectorAI.app
 rm -rf "$WORK"; mkdir -p $APP/Contents/{MacOS,Resources/adzim}
 
 # the launcher (opens the control channel for Adzim) is the bundle's executable; it execs the engine
 cp target/release/vectorcraft $APP/Contents/MacOS/vektorkraf-engine
-cp adzim/app-launcher.zsh $APP/Contents/MacOS/VektorKraf
-chmod 755 $APP/Contents/MacOS/VektorKraf
+cp adzim/app-launcher.zsh $APP/Contents/MacOS/VectorAI
+chmod 755 $APP/Contents/MacOS/VectorAI
 cp target/release/vectorcraft-cli $APP/Contents/MacOS/vectorcraft-cli
 cp adzim/{kraf_otak.py,VEKTORKRAF.md} $APP/Contents/Resources/adzim/
-cp assets/app-icon/vectorcraft.icns $APP/Contents/Resources/VektorKraf.icns
+cp adzim/brand/VectorAI.icns $APP/Contents/Resources/VectorAI.icns
 cp NOTICE LICENSE-MIT LICENSE-APACHE $APP/Contents/Resources/ 2>/dev/null || cp NOTICE $APP/Contents/Resources/
 cat > $APP/Contents/Resources/adzim-build.json <<JSON
 {"version": "$VERSION", "commit": "$SHA", "branch": "$(git rev-parse --abbrev-ref HEAD)", "repo": "$ROOT", "built": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
@@ -32,8 +32,8 @@ JSON
 # keeps owning them if it is installed too.
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/${VERSION%%-*}/g" -e "s/@BUILD_SHA@/$SHA/g" \
     -e 's|<string>ai.storyteller.vectorcraft</string>|<string>my.adzim.vektorkraf</string>|' \
-    -e 's|<string>VectorCraft</string>|<string>VektorKraf</string>|g' \
-    -e 's|Copyright © the VectorCraft authors.|VektorKraf (AdzimKraf), built on VectorCraft © the VectorCraft authors.|' \
+    -e 's|<string>VectorCraft</string>|<string>VectorAI</string>|g' \
+    -e 's|Copyright © the VectorCraft authors.|VectorAI (AdzimKraf), built on VectorCraft © the VectorCraft authors.|' \
     -e 's|UTExportedTypeDeclarations|UTImportedTypeDeclarations|' \
     packaging/macos/Info.plist.in > $APP/Contents/Info.plist
 plutil -lint $APP/Contents/Info.plist >/dev/null
@@ -44,7 +44,14 @@ codesign --force --sign - --entitlements packaging/macos/entitlements.plist $APP
 codesign --force --sign - --entitlements packaging/macos/entitlements.plist $APP
 codesign --verify --strict $APP
 
-[[ -d "$DEST/VektorKraf.app" ]] && rm -rf "$DEST/VektorKraf.app"
-ditto $APP "$DEST/VektorKraf.app"
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST/VektorKraf.app"
-echo "Installed $DEST/VektorKraf.app ($VERSION, ${SHA:0:7})"
+[[ -d "$DEST/VectorAI.app" ]] && rm -rf "$DEST/VectorAI.app"
+ditto $APP "$DEST/VectorAI.app"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST/VectorAI.app"
+echo "Installed $DEST/VectorAI.app ($VERSION, ${SHA:0:7})"
+# the app was renamed from VektorKraf: the old one goes to the Trash (its settings and chats stay, in the same data folder)
+if [[ -d "$DEST/VektorKraf.app" ]] && pgrep -f "$DEST/VektorKraf.app/" >/dev/null; then
+  echo "The old $DEST/VektorKraf.app is still open: close it, then move it to the Trash"
+elif [[ -d "$DEST/VektorKraf.app" ]]; then
+  osascript -e "tell application \"Finder\" to delete POSIX file \"$DEST/VektorKraf.app\"" >/dev/null 2>&1 || mv "$DEST/VektorKraf.app" ~/.Trash/
+  echo "Moved the old $DEST/VektorKraf.app (old name) to the Trash"
+fi

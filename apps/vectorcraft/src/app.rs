@@ -68,7 +68,7 @@ impl eframe::App for App {
         super::mac_color_space::tag(ui);
         file_access::unconfined(|| self.app.ui(ui));
         // VektorKraf (AdzimKraf fork): the Adzim panel, over the interface
-        crate::adzim_panel::show(ui.ctx(), vectorcraft_ui_egui::os_window::name_for(vectorcraft_ui_egui::os_window::identity()));
+        crate::adzim_panel::show(ui.ctx(), "VektorKraf"); // the internal name (data folder); the panel shows "VectorAI"
         // Preferences are written when confirmed, not only at exit: a session ended any other way
         // (the system shutting down, the process ended or crashing) used to lose them (#1747).
         file_access::unconfined(|| save_tick(&mut self.app, &self.settings, std::time::Instant::now()));

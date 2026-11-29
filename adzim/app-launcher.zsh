@@ -1,5 +1,5 @@
 #!/bin/zsh
-# VektorKraf.app's main executable: opens VectorCraft's control channel (with a fresh token, for Adzim's MCP) and then
+# VectorAI.app's main executable: opens VectorCraft's control channel (with a fresh token, for Adzim's MCP) and then
 # becomes the app (exec, so the Dock, the menu bar and Quit belong to it). The Adzim panel starts the brain itself and
 # it inherits this environment. Installed by adzim/make_app.sh as Contents/MacOS/VektorKraf.
 CONTENTS=${0:A:h:h}
@@ -10,7 +10,7 @@ PORT=${VEKTORKRAF_PORT:-7994}
 path=($HOME/.local/bin /opt/homebrew/bin /usr/local/bin $HOME/.npm-global/bin $HOME/.bun/bin $path)
 export PATH
 
-mkdir -p "$DIR" "$HOME/Adzim/VektorKraf"; chmod 700 "$DIR"
+mkdir -p "$DIR" "$HOME/Adzim/VectorAI"; chmod 700 "$DIR"
 if nc -z 127.0.0.1 $PORT 2>/dev/null; then
   exec "$CONTENTS/MacOS/vektorkraf-engine" "$@"
 fi

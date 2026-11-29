@@ -22,7 +22,7 @@ pub const NIGHTLY_PACKAGE_ID: &str = "ai.storyteller.vectorcraft.nightly";
 pub const NIGHTLY_APP_ID: &str = "ai.storyteller.vectorcraft.nightly-v1";
 
 /// Stable's name; `nightly`'s differs so the two are told apart in the Dock, the taskbar and menus.
-pub const APP_NAME: &str = "VektorKraf";
+pub const APP_NAME: &str = "VectorAI"; // renamed from VektorKraf (its data folder keeps that name)
 pub const NIGHTLY_APP_NAME: &str = "VectorCraft Nightly";
 
 /// Immutable startup identity. The desktop selects it before any UI or runtime service is created.
