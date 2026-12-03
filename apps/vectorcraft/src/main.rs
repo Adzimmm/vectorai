@@ -801,7 +801,7 @@ fn main() -> std::process::ExitCode {
                 };
                 let (files, file_panels) = file_service(wake, folders);
                 let files = Arc::new(files);
-                craft::host::Host::builder(AppInfo {
+                let host = craft::host::Host::builder(AppInfo {
                     id: vectorcraft_ui_egui::os_window::SETTINGS_APP_ID,
                     name: vectorcraft_ui_egui::os_window::name(),
                     version: vectorcraft_ui_egui::os_window::version(),
@@ -809,7 +809,8 @@ fn main() -> std::process::ExitCode {
                 .i18n(vectorcraft_ui_egui::i18n::shared())
                 .settings(Arc::new(settings.clone()))
                 .files(files.clone())
-                .install(ctx);
+                .build();
+                host.clone().install(ctx);
                 let mut session = Session::new();
                 // The profiles loaded before come back before the preferences name any of them.
                 prefs_dir::attach_profile_store(&mut session);
@@ -834,6 +835,9 @@ fn main() -> std::process::ExitCode {
                 prefs_dir::attach_proof_setups(&mut session);
                 prefs_dir::attach_script_data(&mut session);
                 let mut app = VectorcraftApp::new(session, services(winit_window.clone()));
+                // Save's picker goes through the app's own host: give it the one with the file service
+                // (upstream 1937db57bf; without it File > Save opened no panel).
+                app.host = Arc::new(host);
                 app.adopt_context(&cc.egui_ctx);
                 // A nightly is updated by the Launcher: it never checks for a stable release, which
                 // would install this program's own updater over the nightly build.
