@@ -119,6 +119,10 @@ struct Panel {
     release: Option<Release>,
     release_checked: Option<Instant>,
     release_dismissed: bool,
+    /// Update now: the installer being downloaded, then run once the app has closed.
+    install: Option<InstallState>,
+    /// The app was asked to close for the update (once).
+    closing: bool,
     /// ChatGPT's login on this computer, from the brain's `login.json`: "in", "out", "waiting", "error" ("" = not
     /// known yet), what it says, and OpenAI's sign-in page while waiting.
     login_state: String,
@@ -127,12 +131,16 @@ struct Panel {
     login_mtime: Option<SystemTime>,
 }
 
-/// A newer client release from `latest.json`: {"version", "url", "notes"}.
+/// A newer client release from `latest.json`: {"version", "url", "notes", "installer", "sha256", "size"}.
 #[derive(Clone)]
 struct Release {
     version: String,
     url: String,
     notes: String,
+    /// The installer itself (Update now), its SHA-256 and size in bytes.
+    installer: String,
+    sha256: String,
+    size: u64,
 }
 
 /// This build's `adzim/build.json` (make_app.sh, or build-client-part.ps1 on Windows).
@@ -203,7 +211,15 @@ fn check_release(b: &Build) -> Option<Release> {
     let v: Value = serde_json::from_slice(&out.stdout).ok()?;
     let version = v["version"].as_str()?.to_string();
     let mine = if b.pai_version.is_empty() { &b.version } else { &b.pai_version };
-    newer_version(&version, mine).then(|| Release { version, url: v["url"].as_str().unwrap_or_default().to_string(), notes: v["notes"].as_str().unwrap_or_default().to_string() })
+    let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    newer_version(&version, mine).then(|| Release {
+        version,
+        url: s("url"),
+        notes: s("notes"),
+        installer: s("installer"),
+        sha256: s("sha256"),
+        size: v["size"].as_u64().unwrap_or(0),
+    })
 }
 
 /// Opens a web page in the default browser.
@@ -401,6 +417,8 @@ impl Panel {
             release: None,
             release_checked: None,
             release_dismissed: false,
+            install: None,
+            closing: false,
             login_state: String::new(),
             login_detail: String::new(),
             login_url: String::new(),
@@ -929,25 +947,60 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     ui.painter().hline(block.min.x..=block.max.x, sep_y, Stroke::new(1.0, t.separator));
     ui.add_space(4.0);
 
-    // ---- a client build: a newer release is out
+    // ---- a client build: a newer release is out (Update now installs it by itself on Windows)
     if let Some(r) = p.release.clone().filter(|_| !p.release_dismissed) {
+        let title = app_title(p.app);
+        let inst = p.install.as_ref().and_then(|i| i.lock().ok().map(|s| (s.pct, s.ready, s.error.clone())));
         egui::Frame::new().fill(t.well).stroke(Stroke::new(1.0, t.border)).corner_radius(10.0).inner_margin(Margin::same(10)).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(RichText::new(format!("{} {} is available", app_title(p.app), r.version)).font(font(12.5)).strong().color(t.text));
-            if !r.notes.is_empty() {
-                ui.label(RichText::new(short(&r.notes, 140)).font(font(11.0)).color(t.text_dim));
+            match &inst {
+                Some((_, true, _)) => {
+                    ui.label(RichText::new(format!("Installing {title} {}…", r.version)).font(font(12.5)).strong().color(t.text));
+                    ui.label(RichText::new(format!("{title} closes now and opens again when it is done.")).font(font(11.0)).color(t.text_dim));
+                }
+                Some((pct, false, e)) if e.is_empty() => {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new().size(12.0).color(t.accent));
+                        let p = pct.map_or(String::new(), |f| format!(" · {:.0}%", f * 100.0));
+                        ui.label(RichText::new(format!("Downloading {title} {}{p}", r.version)).font(font(12.5)).strong().color(t.text));
+                    });
+                    ui.label(RichText::new("Keep working: it installs when the download is done.").font(font(11.0)).color(t.text_dim));
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+                }
+                _ => {
+                    ui.label(RichText::new(format!("{title} {} is available", r.version)).font(font(12.5)).strong().color(t.text));
+                    if let Some((_, _, e)) = &inst {
+                        ui.label(RichText::new(short(e, 160)).font(font(11.0)).color(Color32::from_rgb(0xff, 0x4d, 0x5e)));
+                    } else if !r.notes.is_empty() {
+                        ui.label(RichText::new(short(&r.notes, 140)).font(font(11.0)).color(t.text_dim));
+                    }
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        let primary = |text: &str| egui::Button::new(RichText::new(text).font(font(12.0)).strong().color(Color32::WHITE)).fill(t.accent).corner_radius(8.0);
+                        let plain = |text: &str| egui::Button::new(RichText::new(text).font(font(12.0))).corner_radius(8.0);
+                        if can_install(&r.installer) {
+                            let tip = format!("Downloads and installs {} {}, then opens it again. Save your work first.", title, r.version);
+                            if ui.add(primary(if inst.is_some() { "Try again" } else { "Update now" })).on_hover_text(tip).clicked() {
+                                p.install = Some(start_install(r.installer.clone(), r.sha256.clone(), r.size, r.version.clone(), title.clone()));
+                            }
+                            if ui.add_enabled(!r.url.is_empty(), plain("Download")).on_hover_text("Opens the download page in your browser").clicked() {
+                                open_url(&r.url);
+                            }
+                        } else if ui.add_enabled(!r.url.is_empty(), primary("Download")).on_hover_text("Opens the download page in your browser").clicked() {
+                            open_url(&r.url);
+                        }
+                        if ui.add(plain("Later")).clicked() {
+                            p.release_dismissed = true;
+                        }
+                    });
+                }
             }
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                let dl = egui::Button::new(RichText::new("Download").font(font(12.0)).strong().color(Color32::WHITE)).fill(t.accent).corner_radius(8.0);
-                if ui.add_enabled(!r.url.is_empty(), dl).on_hover_text("Opens the download page in your browser").clicked() {
-                    open_url(&r.url);
-                }
-                if ui.add(egui::Button::new(RichText::new("Later").font(font(12.0))).corner_radius(8.0)).clicked() {
-                    p.release_dismissed = true;
-                }
-            });
         });
+        // the installer is ready and waits for this app to end: close (the app still asks to save open work)
+        if matches!(inst, Some((_, true, _))) && !p.closing {
+            p.closing = true;
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         ui.add_space(6.0);
     }
 
@@ -1325,4 +1378,99 @@ pub fn show(ctx: &egui::Context, app: &'static str) {
     if p.open || busy {
         ctx.request_repaint_after(std::time::Duration::from_secs_f32(POLL_SECS));
     }
+}
+
+// ---- AiClient's "Update now" (Windows): the new installer is downloaded and checked here, the app closes (the editor
+// can still save), and once it is gone the installer runs by itself (/SILENT: a progress window, no questions). It
+// closes the other AiClient app if that is open, installs over this version and opens this app again (/RELAUNCH).
+
+/// An update being installed: how much of the installer is here, it is ready (the app now closes), or what went wrong.
+#[derive(Debug, Default)]
+pub struct Install {
+    pub pct: Option<f32>,
+    pub ready: bool,
+    pub error: String,
+}
+
+pub type InstallState = std::sync::Arc<std::sync::Mutex<Install>>;
+
+/// Starts "Update now": downloads `installer` (`size` bytes, `sha256` from latest.json) in the background, checks it,
+/// and leaves a hidden PowerShell waiting for this process to end, which then runs it and reopens `app`.
+pub fn start_install(installer: String, sha256: String, size: u64, version: String, app: String) -> InstallState {
+    let state: InstallState = std::sync::Arc::default();
+    let st = state.clone();
+    let fail = move |st: &InstallState, e: String| {
+        if let Ok(mut s) = st.lock() {
+            s.error = e;
+        }
+    };
+    let _ = std::thread::Builder::new().name("aiclient-install".into()).spawn(move || {
+        let safe = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect::<String>();
+        let dest = std::env::temp_dir().join(format!("AiClient-Setup-{}.exe", safe(&version)));
+        let _ = std::fs::remove_file(&dest);
+        let mut c = std::process::Command::new("curl");
+        c.args(["-fsSL", "--max-time", "1800", "-o"]).arg(&dest).arg(&installer).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        let Ok(mut child) = install_no_window(&mut c).spawn() else { return fail(&st, "Could not start the download (curl).".into()) };
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(s)) => break s,
+                Ok(None) => {
+                    let got = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+                    if let Ok(mut s) = st.lock() {
+                        s.pct = (size > 0).then(|| (got as f32 / size as f32).min(1.0));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                }
+                Err(e) => return fail(&st, format!("The download stopped: {e}")),
+            }
+        };
+        if !status.success() {
+            return fail(&st, "The download did not finish. Check the internet connection and try again.".into());
+        }
+        // the file is the one latest.json names (its SHA-256), not a broken or swapped download
+        let q = |s: &str| s.replace('\'', "''");
+        let path = dest.to_string_lossy().to_string();
+        if !sha256.is_empty() {
+            let mut h = std::process::Command::new("powershell.exe");
+            h.args(["-NoProfile", "-Command", &format!("(Get-FileHash -LiteralPath '{}' -Algorithm SHA256).Hash", q(&path))]);
+            let got = install_no_window(&mut h).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+            if !got.eq_ignore_ascii_case(sha256.trim()) {
+                let _ = std::fs::remove_file(&dest);
+                return fail(&st, "The downloaded update did not match its checksum, so it was not installed.".into());
+            }
+        }
+        let script = format!(
+            "Wait-Process -Id {} -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2; Start-Process -FilePath '{}' -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/RELAUNCH=\"{}\"'",
+            std::process::id(),
+            q(&path),
+            q(&app).replace('"', "")
+        );
+        let mut w = std::process::Command::new("powershell.exe");
+        w.args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        match install_no_window(&mut w).spawn() {
+            Ok(_) => {
+                if let Ok(mut s) = st.lock() {
+                    s.pct = Some(1.0);
+                    s.ready = true;
+                }
+            }
+            Err(e) => fail(&st, format!("Could not start the installer: {e}")),
+        }
+    });
+    state
+}
+
+/// Hides the console window of a program started for the update (Windows).
+fn install_no_window(c: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    c
+}
+
+/// "Update now" is offered: Windows (the installer is a Windows program) and a latest.json that names the installer.
+pub fn can_install(installer: &str) -> bool {
+    cfg!(windows) && installer.starts_with("https://")
 }
