@@ -137,6 +137,22 @@ fn client_icon() -> Option<Vec<u8>> {
     std::iter::once(dir.join("adzim/app-icon.png")).chain(mac).find(|f| f.is_file()).and_then(|f| std::fs::read(f).ok())
 }
 
+/// AiClient (Windows): this engine opened by itself, say from its folder, has no brain and no control channel, so the
+/// panel would wait forever. A client build (`adzim\build.json` beside it, "client": true) opens its launcher
+/// (`<app_name>.exe`, beside it) instead, which starts the brain and then this engine with `ADZIM_CLIENT` set.
+fn client_relaunch() -> bool {
+    if std::env::var_os("ADZIM_CLIENT").is_some() {
+        return false;
+    }
+    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(std::path::Path::to_path_buf)) else { return false };
+    let Some(build) = std::fs::read_to_string(dir.join("adzim/build.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()) else {
+        return false;
+    };
+    let Some(name) = build["app_name"].as_str().filter(|_| build["client"] == true) else { return false };
+    let launcher = dir.join(format!("{name}.exe"));
+    launcher.is_file() && std::process::Command::new(launcher).args(std::env::args_os().skip(1)).spawn().is_ok()
+}
+
 /// Windows shows a window's big icon (`ICON_BIG`) in the taskbar and Alt+Tab; eframe sets only the
 /// small one (the title bar's), so the taskbar showed a generic icon. Set the big one too.
 #[cfg(windows)]
@@ -534,6 +550,9 @@ fn finish_pending_update(nightly: bool) {
 }
 
 fn main() -> std::process::ExitCode {
+    if client_relaunch() {
+        return std::process::ExitCode::SUCCESS;
+    }
     // The launch profile first: a nightly build without one is refused here, before the update
     // helper, the logger, fonts or any saved state, and `--version` is answered here too.
     let Some(arguments) = prepare_launch() else { return std::process::ExitCode::SUCCESS };
