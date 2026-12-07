@@ -1,0 +1,20 @@
+# AiClient's Windows launcher for VectorAI ("VectorAI (Client).exe"): app-launcher.zsh's job on Windows. Std only, its
+# own workspace. Copied from filmcraft-adzim/adzim/launcher (PremiereAI (Client)) and adapted: VectorAI's panel starts
+# the brain itself.
+#   cargo build --release --manifest-path adzim/launcher/Cargo.toml --target x86_64-pc-windows-msvc
+[package]
+name = "aiclient-launcher"
+version = "1.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "aiclient-launcher"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = "s"
+strip = true
+
+[workspace]

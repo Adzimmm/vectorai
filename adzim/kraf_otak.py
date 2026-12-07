@@ -14,7 +14,7 @@ Codex CLI, both with the editor's own logins, no API keys) and writes the chat b
 Both brains get the app's guide (<APP>.md beside this file, as CLAUDE.md / AGENTS.md in their work folder) and one
 tool: the app's own MCP server (its CLI bridged to the control channel the launcher opened: ADZIM_CTL_PORT, and the
 token in the app's environment, which this program inherits)."""
-import json, os, signal, subprocess, sys, tempfile, threading, time
+import json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 # key = the MCP server's name (tools are mcp__<key>__*), cli = beside the app in Contents/MacOS, name = what the editor
@@ -33,6 +33,11 @@ NAME = APPS[APP]["name"]                                                  # the 
 DIR = Path(os.environ.get("ADZIM_DIR") or Path.home() / "Library/Application Support" / APP / "adzim")
 HERE = Path(__file__).resolve().parent
 MACOS = HERE.parent.parent / "MacOS"
+WIN = os.name == "nt"
+# AiClient (the build given to clients, ADZIM_CLIENT=1 from its launcher or panel): ChatGPT only, no Claude
+CLIENT = os.environ.get("ADZIM_CLIENT") == "1"
+BRAINS = ("chatgpt",) if CLIENT else ("claude", "chatgpt")
+DEFAULT_BRAIN = BRAINS[0]
 WORK = DIR / "work"
 OUT = Path.home() / "Adzim" / NAME           # where finished files go
 PORT = os.environ.get("ADZIM_CTL_PORT", "")
@@ -41,22 +46,34 @@ TIMEOUT = 15 * 60
 MAX_LINES = 200
 CONTEXT_LINES = 10                           # chat lines handed to a brain the editor just switched to
 LABEL = {"claude": "Claude", "chatgpt": "ChatGPT"}
+NO_WINDOW = {"creationflags": 0x08000000} if os.name == "nt" else {}   # CREATE_NO_WINDOW: no console flashing up
 
 A = APPS[APP]
-CLI = os.environ.get("ADZIM_CLI") or str(MACOS / A["cli"])
+# the app's CLI: beside the app in Contents/MacOS, or (Windows) <app>\adzim\<cli>.exe beside this file
+CLI = os.environ.get("ADZIM_CLI") or str(HERE / f"{A['cli']}.exe" if WIN else MACOS / A["cli"])
+
+
+def exe(name):
+    """a tool's full path (a client build's own tools\\ folder is first on PATH; codex.cmd from npm on Windows)"""
+    return shutil.which(name) or name
+
+
+def toml(v):
+    """a TOML value for `codex -c` (JSON strings and lists are valid TOML, so Windows paths' backslashes survive)"""
+    return json.dumps(v)
 
 
 def log(msg): print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
 def read_json(path, default):
-    try: return json.loads(Path(path).read_text())
+    try: return json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError): return default
 
 
 def write_json(path, value):
     tmp = Path(str(path) + ".tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False))
+    tmp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
 
 
@@ -120,7 +137,7 @@ def watch_stop(p):
 
 def run_claude(prompt, session, images=(), model="", effort=""):
     mcp = {"mcpServers": {A["key"]: {"command": CLI, "args": A["args"](PORT), "env": mcp_env()}}}
-    args = ["claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
+    args = [exe("claude"), "-p", prompt, "--output-format", "stream-json", "--verbose",
             "--model", model or os.environ.get("ADZIM_CLAUDE_MODEL", "opus"), *(["--effort", effort] if effort else []),
             "--strict-mcp-config", "--mcp-config", json.dumps(mcp),
             "--allowedTools", f"mcp__{A['key']},Read,Glob,Grep,WebSearch,WebFetch",
@@ -128,7 +145,8 @@ def run_claude(prompt, session, images=(), model="", effort=""):
             "--settings", '{"disableAllHooks":true}', "--disable-slash-commands"]
     if session: args += ["--resume", session]
     env = {**os.environ, "MCP_TOOL_TIMEOUT": str(TIMEOUT * 1000)}
-    p = subprocess.Popen(args, cwd=WORK, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen(args, cwd=WORK, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         encoding="utf-8", errors="replace", **NO_WINDOW)
     CURRENT["proc"] = p
     threading.Thread(target=watch_stop, args=(p,), daemon=True).start()
     err = ""
@@ -155,19 +173,20 @@ def run_claude(prompt, session, images=(), model="", effort=""):
 def run_codex(prompt, thread, images=(), model="", effort=""):
     out = tempfile.NamedTemporaryFile(prefix="adzim-", suffix=".txt", delete=False).name
     k = A["key"]
-    cfg = ["-c", f'mcp_servers.{k}.command="{CLI}"',
-           "-c", f'mcp_servers.{k}.args={json.dumps(A["args"](PORT))}',
+    cfg = ["-c", f'mcp_servers.{k}.command={toml(CLI)}',
+           "-c", f'mcp_servers.{k}.args={toml(A["args"](PORT))}',
            "-c", f'mcp_servers.{k}.default_tools_approval_mode="approve"',
            "-c", f'mcp_servers.{k}.tool_timeout_sec={TIMEOUT}',
            "-c", 'approval_policy="never"']
     if mcp_env():
-        cfg += ["-c", f"mcp_servers.{k}.env={{ {', '.join(f'{n} = {json.dumps(v)}' for n, v in mcp_env().items())} }}"]
+        cfg += ["-c", f"mcp_servers.{k}.env={{ {', '.join(f'{n} = {toml(v)}' for n, v in mcp_env().items())} }}"]
     if model or os.environ.get("ADZIM_CODEX_MODEL"): cfg += ["-m", model or os.environ["ADZIM_CODEX_MODEL"]]
     if effort: cfg += ["-c", f'model_reasoning_effort="{effort}"']
     pics = [a for i in images for a in ("-i", str(i))]
-    base = ["codex", "exec", "--json", "--ignore-user-config", "--skip-git-repo-check", "-s", "read-only", "-C", str(WORK), "-o", out, *cfg, *pics]
+    base = [exe("codex"), "exec", "--json", "--ignore-user-config", "--skip-git-repo-check", "-s", "read-only", "-C", str(WORK), "-o", out, *cfg, *pics]
     args = base + (["resume", thread, prompt] if thread else [prompt])
-    p = subprocess.Popen(args, cwd=WORK, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen(args, cwd=WORK, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         encoding="utf-8", errors="replace", **NO_WINDOW)
     CURRENT["proc"] = p
     threading.Thread(target=watch_stop, args=(p,), daemon=True).start()
     new_thread, t0, err = thread, time.time(), ""
@@ -181,7 +200,7 @@ def run_codex(prompt, thread, images=(), model="", effort=""):
         if m.get("type") in ("error", "turn.failed"): err = json.dumps(m, ensure_ascii=False)[:300]
         if time.time() - t0 > TIMEOUT: p.kill(); break
     p.wait()
-    try: text = Path(out).read_text().strip()
+    try: text = Path(out).read_text(encoding="utf-8", errors="replace").strip()
     finally: Path(out).unlink(missing_ok=True)
     if p.returncode != 0 and not text:
         if p.returncode in (-9, 137): return "(stopped)", new_thread
@@ -200,7 +219,7 @@ def prompt_for(msgs, brain, last_brain):
             parts.append("(The conversation so far, with the other brain:)\n" +
                          "\n".join(f"{'Editor' if l['who'] == 'me' else 'Adzim'}: {l['text']}" for l in earlier))
     files = [f for m in msgs for f in m.get("files") or []]
-    if files: parts.append("Attached files (on this Mac):\n" + "\n".join(f"- {f}" for f in files))
+    if files: parts.append("Attached files (on this computer):\n" + "\n".join(f"- {f}" for f in files))
     parts.append("\n\n".join(m.get("text") or "" for m in msgs))
     images = [f for f in files if f.rsplit(".", 1)[-1].lower() in IMAGES and Path(f).is_file()]
     return "\n\n".join(parts), images
@@ -213,9 +232,9 @@ CLAUDE_MODELS = [("fable", "Fable 5.2"), ("opus", "Opus 5.5"), ("sonnet", "Sonne
 def write_catalog():
     """the models and effort levels each brain offers, for the panel's pickers (models.json): Claude Code's aliases,
     and Codex's from `codex debug models` (what this login can use now)"""
-    cat = {"claude": [{"id": m, "label": l, "efforts": CLAUDE_EFFORTS} for m, l in CLAUDE_MODELS], "chatgpt": []}
+    cat = {"chatgpt": []} if CLIENT else {"claude": [{"id": m, "label": l, "efforts": CLAUDE_EFFORTS} for m, l in CLAUDE_MODELS], "chatgpt": []}
     try:
-        r = subprocess.run(["codex", "debug", "models"], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([exe("codex"), "debug", "models"], **NO_WINDOW, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         for m in json.loads(r.stdout or "{}").get("models", []):
             if m.get("visibility", "list") != "list": continue
             eff = [x["effort"] for x in m.get("supported_reasoning_levels", []) if x.get("effort") != "ultra"]
@@ -223,6 +242,75 @@ def write_catalog():
     except Exception as e:
         log(f"codex models: {e}")
     write_json(DIR / "models.json", cat)
+
+
+def needs_login(err):
+    """an error that means the brain is not logged in (or the login expired)"""
+    e = str(err).lower()
+    return any(w in e for w in ("log in", "login", "logged in", "not authenticated", "unauthorized", "401 ", "sign in"))
+
+
+# ---- ChatGPT login, without a terminal: the panel's login screen drops a flag file, `codex login` runs here with no
+# window, opens the browser at OpenAI's own sign-in page (its URL is passed on too, for an "Open again" button), and
+# the result goes to ADZIM_DIR/login.json {"state": "in"|"out"|"waiting"|"error", "detail", "url", "t"}.
+LOGIN = {"proc": None}
+
+
+def login_state(state, detail="", url=""):
+    write_json(DIR / "login.json", {"brain": "chatgpt", "state": state, "detail": detail, "url": url, "t": time.time()})
+
+
+def check_login():
+    """ChatGPT's login on this computer (`codex login status`: exit 0 when logged in), written to login.json"""
+    try:
+        r = subprocess.run([exe("codex"), "login", "status"], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=30, **NO_WINDOW)
+        out = (r.stdout + r.stderr).strip().splitlines()
+        login_state("in" if r.returncode == 0 else "out", out[-1] if out else "")
+        return r.returncode == 0
+    except FileNotFoundError:
+        login_state("error", "Codex (the ChatGPT helper) is missing from this app's tools.")
+    except Exception as e:
+        login_state("error", str(e)[:200])
+    return False
+
+
+def run_login():
+    """`codex login` in the background: it opens the browser; this waits until the editor finishes there (10 min)"""
+    try:
+        p = subprocess.Popen([exe("codex"), "login"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, encoding="utf-8", errors="replace", **NO_WINDOW)
+    except FileNotFoundError:
+        login_state("error", "Codex (the ChatGPT helper) is missing from this app's tools."); return
+    LOGIN["proc"] = p
+    login_state("waiting", "Finish signing in in your browser.")
+    timer = threading.Timer(600, p.kill); timer.start()
+    url = ""
+    for line in p.stdout:
+        log(f"codex login: {line.rstrip()[:200]}")
+        m = re.search(r"https://\S+", line)
+        if m and not url:
+            url = m.group(0); login_state("waiting", "Finish signing in in your browser.", url)
+    p.wait(); timer.cancel(); LOGIN["proc"] = None
+    if check_login():
+        log("ChatGPT: logged in"); write_catalog()   # the models this account can use
+    elif p.returncode not in (0, None):
+        login_state("out", "The sign-in was not finished. Try again.")
+
+
+def login_flags():
+    """the panel's login screen: login, login_cancel, logout (flag files, present once)"""
+    if (DIR / "login").exists():
+        (DIR / "login").unlink(missing_ok=True)
+        if not LOGIN["proc"]: threading.Thread(target=run_login, daemon=True).start()
+    if (DIR / "login_cancel").exists():
+        (DIR / "login_cancel").unlink(missing_ok=True)
+        if LOGIN["proc"]: LOGIN["proc"].kill()
+    if (DIR / "logout").exists():
+        (DIR / "logout").unlink(missing_ok=True)
+        try: subprocess.run([exe("codex"), "logout"], capture_output=True, timeout=30, **NO_WINDOW)
+        except Exception as e: log(f"codex logout: {e}")
+        check_login()
 
 
 def take_inbox():
@@ -235,6 +323,14 @@ def take_inbox():
 
 
 def parent_alive():
+    if WIN:   # os.kill(pid, 0) would send Ctrl+C on Windows: ask the process's exit code instead
+        import ctypes
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, PPID)   # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h: return False
+        code = ctypes.c_ulong()
+        ok = k.GetExitCodeProcess(h, ctypes.byref(code)); k.CloseHandle(h)
+        return bool(ok) and code.value == 259     # STILL_ACTIVE
     try: os.kill(PPID, 0); return True
     except OSError: return False
 
@@ -244,31 +340,36 @@ def main():
     for d in (DIR / "inbox", WORK, OUT): d.mkdir(parents=True, exist_ok=True)
     guide = HERE / f"{APP.upper()}.md"
     if guide.is_file():
-        for name in ("CLAUDE.md", "AGENTS.md"): (WORK / name).write_text(guide.read_text())
+        for name in ("CLAUDE.md", "AGENTS.md"): (WORK / name).write_text(guide.read_text(encoding="utf-8"), encoding="utf-8")
     CHAT = Chat()
     def quit_now(*_):   # launchd ends the brain together with the app: the chat goes with them
         write_json(DIR / "sessions.json", {}); CHAT.lines = []; CHAT.set(busy=False, status="")
         log("the app quit: the chat is cleared"); os._exit(0)
     signal.signal(signal.SIGTERM, quit_now)
     threading.Thread(target=write_catalog, daemon=True).start()
+    for f in ("login_cancel", "logout"): (DIR / f).unlink(missing_ok=True)   # "login" may be the panel's, just pressed
+    threading.Thread(target=check_login, daemon=True).start()
     CHAT.set(busy=False, status="")
     sessions = read_json(DIR / "sessions.json", {})
     last_brain = sessions.get("last")
-    log(f"{NAME} brain up: control port {PORT or '?'}, MCP {CLI}")
+    for tool in ("codex",) if CLIENT else ("claude", "codex"):
+        if not shutil.which(tool): log(f"warning: '{tool}' is not on the PATH")
+    log(f"{NAME} brain up{' (client: ChatGPT only)' if CLIENT else ''}: control port {PORT or '?'}, MCP {CLI}")
     while parent_alive():
         if (DIR / "clear").exists():
             (DIR / "clear").unlink(missing_ok=True)
             sessions = {}; write_json(DIR / "sessions.json", sessions)
             CHAT.lines = []; CHAT.set(busy=False, status="")
         (DIR / "stop").unlink(missing_ok=True)       # a Stop pressed while idle means nothing
+        login_flags()
         msgs = take_inbox()
         if not msgs:
             time.sleep(0.4); continue
         for m in msgs:
             CHAT.add("me", (m.get("text") or "").strip(), m.get("id"), m.get("files") or None)
         settings = read_json(DIR / "settings.json", {})
-        brain = settings.get("brain", "claude")
-        if brain not in LABEL: brain = "claude"
+        brain = settings.get("brain", DEFAULT_BRAIN)
+        if brain not in BRAINS: brain = DEFAULT_BRAIN   # a client build has no Claude, whatever the settings say
         pick = lambda key: (settings.get(key) or {}).get(brain, "") if isinstance(settings.get(key), dict) else ""
         model, effort = pick("model"), pick("effort")
         CHAT.set(busy=True, status=f"Thinking ({LABEL[brain]}{' · ' + model if model else ''})")
@@ -280,10 +381,15 @@ def main():
             write_json(DIR / "sessions.json", sessions)
             CHAT.add("adzim", text.strip() or "(no answer)")
         except FileNotFoundError:
-            CHAT.add("note", f"{LABEL[brain]} is not installed on this Mac ({'claude' if brain == 'claude' else 'codex'} command).")
+            CHAT.add("note", f"{LABEL[brain]} is not installed on this computer ({'claude' if brain == 'claude' else 'codex'} command).")
         except Exception as e:
             log(f"error: {e}")
-            CHAT.add("note", f"{LABEL[brain]} stopped: {e}")
+            if needs_login(e):
+                if brain == "chatgpt": check_login()   # the panel shows its login screen
+                CHAT.add("note", f"{LABEL[brain]} needs you to sign in. Press \"Log in with {LABEL[brain]}\", finish signing in "
+                                 "in your browser, then send your message again.")
+            else:
+                CHAT.add("note", f"{LABEL[brain]} stopped: {e}")
         CHAT.set(busy=False, status="")
     # the app quit: its chat goes with it (the launcher clears it again on the next start, after a crash)
     write_json(DIR / "sessions.json", {}); CHAT.lines = []; CHAT.set(busy=False, status="")
