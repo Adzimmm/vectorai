@@ -122,7 +122,19 @@ fn app_icon() -> egui::IconData {
     let png: &[u8] = include_bytes!("../../../assets/app-icon/vectorcraft-macos-512.png");
     #[cfg(not(target_os = "macos"))]
     let png: &[u8] = include_bytes!("../../../assets/app-icon/hicolor/256x256/apps/ai.storyteller.vectorcraft.png");
+    if let Some(icon) = client_icon().and_then(|c| eframe::icon_data::from_png_bytes(&c).ok()) {
+        return icon;
+    }
     eframe::icon_data::from_png_bytes(png).unwrap_or_default()
+}
+
+/// A client build's own icon (AiClient: the app's icon with a red "CLIENT" ribbon), staged beside its brain as
+/// `adzim/app-icon.png` (Windows: `<app>\adzim\`, the Mac: `Contents/Resources/adzim/`); none in the editor's own app.
+fn client_icon() -> Option<Vec<u8>> {
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let mac = dir.parent().map(|c| c.join("Resources/adzim/app-icon.png"));
+    std::iter::once(dir.join("adzim/app-icon.png")).chain(mac).find(|f| f.is_file()).and_then(|f| std::fs::read(f).ok())
 }
 
 /// Windows shows a window's big icon (`ICON_BIG`) in the taskbar and Alt+Tab; eframe sets only the

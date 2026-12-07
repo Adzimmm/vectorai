@@ -13,7 +13,8 @@
     VectorAI (Client).exe   the launcher (adzim\launcher): data in %APPDATA%\VectorAI (Client), control port 7996
     vectorcraft.exe         the engine (VectorAI's window, with the Adzim panel)
     adzim\                  kraf_otak.py (the brain), VEKTORKRAF.md (its guide), vectorcraft-cli.exe (its MCP server),
-                            build.json (client, app_name, port, engine, version, update_url)
+                            build.json (client, app_name, port, engine, version, update_url),
+                            app-icon.png and app.ico (the icon with its red CLIENT ribbon)
     tools\                  codex.exe, uv.exe, ffmpeg.exe … copied from -Tools
     LICENSE-MIT, LICENSE-APACHE, NOTICE, licenses\
 
@@ -76,6 +77,10 @@ Copy-Item -LiteralPath (Join-Path $Bin $Engine) -Destination $App
 Copy-Item -LiteralPath (Join-Path $Bin 'vectorcraft-cli.exe') -Destination $Adz
 Copy-Item -Path (Join-Path $Tools '*') -Destination (Join-Path $App 'tools') -Recurse
 foreach ($f in 'kraf_otak.py', 'VEKTORKRAF.md') { Copy-Item -LiteralPath (Join-Path $Root "adzim\$f") -Destination $Adz }
+# its own icon, with a red CLIENT ribbon: the window and taskbar (app-icon.png, read by the engine) and the Start menu
+# shortcut (app.ico, used by build-client.ps1's installer)
+Copy-Item -LiteralPath (Join-Path $Root 'adzim\brand\vectorai-client-256.png') -Destination (Join-Path $Adz 'app-icon.png')
+Copy-Item -LiteralPath (Join-Path $Root 'adzim\brand\vectorai-client.ico') -Destination (Join-Path $Adz 'app.ico')
 foreach ($f in 'NOTICE', 'LICENSE-MIT', 'LICENSE-APACHE') { Copy-Item -LiteralPath (Join-Path $Root $f) -Destination $App }
 if (Test-Path -LiteralPath (Join-Path $Root 'licenses')) { Copy-Item -LiteralPath (Join-Path $Root 'licenses') -Destination $App -Recurse }
 

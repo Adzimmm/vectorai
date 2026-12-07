@@ -31,7 +31,14 @@ cp adzim/app-launcher.zsh "$APP/Contents/MacOS/$NAME"
 chmod 755 "$APP/Contents/MacOS/$NAME"
 cp target/release/vectorcraft-cli "$APP/Contents/MacOS/vectorcraft-cli"
 cp adzim/{kraf_otak.py,VEKTORKRAF.md} "$APP/Contents/Resources/adzim/"
-cp adzim/brand/VectorAI.icns "$APP/Contents/Resources/$NAME.icns"   # CFBundleIconFile is the name
+# CFBundleIconFile is the name; a client build has its own icon, with a red CLIENT ribbon (adzim/brand/make_client_icon.py),
+# in the Dock while it runs too (Resources/adzim/app-icon.png, read by main.rs)
+if (( CLIENT )); then
+  cp adzim/brand/VectorAI-Client.icns "$APP/Contents/Resources/$NAME.icns"
+  cp adzim/brand/vectorai-client-512.png "$APP/Contents/Resources/adzim/app-icon.png"
+else
+  cp adzim/brand/VectorAI.icns "$APP/Contents/Resources/$NAME.icns"
+fi
 cp NOTICE LICENSE-MIT LICENSE-APACHE "$APP/Contents/Resources/"
 BUILD_JSON="{\"version\": \"$VERSION\", \"commit\": \"$SHA\", \"branch\": \"$(git rev-parse --abbrev-ref HEAD)\", \"repo\": \"$ROOT\", \"built\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\""
 print -r -- "$BUILD_JSON}" > "$APP/Contents/Resources/adzim-build.json"
