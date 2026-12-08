@@ -14,7 +14,7 @@ Codex CLI, both with the editor's own logins, no API keys) and writes the chat b
 Both brains get the app's guide (<APP>.md beside this file, as CLAUDE.md / AGENTS.md in their work folder) and one
 tool: the app's own MCP server (its CLI bridged to the control channel the launcher opened: ADZIM_CTL_PORT, and the
 token in the app's environment, which this program inherits)."""
-import json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
+import json, os, platform, re, shutil, signal, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 # key = the MCP server's name (tools are mcp__<key>__*), cli = beside the app in Contents/MacOS, name = what the editor
@@ -34,17 +34,13 @@ DIR = Path(os.environ.get("ADZIM_DIR") or Path.home() / "Library/Application Sup
 HERE = Path(__file__).resolve().parent
 MACOS = HERE.parent.parent / "MacOS"
 WIN = os.name == "nt"
-# AiClient (the build given to clients, ADZIM_CLIENT=1 from its launcher or panel): Claude only, no ChatGPT
+# AiClient (the build given to clients, ADZIM_CLIENT=1 from its launcher or panel): both brains, picked for each message
+# (route()), and the panel has no switch; it checks in with AiClient Monitor
 CLIENT = os.environ.get("ADZIM_CLIENT") == "1"
-BRAINS = ("claude",) if CLIENT else ("claude", "chatgpt")
-DEFAULT_BRAIN = BRAINS[0]
-# the brain the panel's own sign-in screen is for (no terminal): Claude in a client build, ChatGPT in the owner's app
-LOGIN_BRAIN = "claude" if CLIENT else "chatgpt"
-if CLIENT and not os.environ.get("CLAUDE_CONFIG_DIR"):
-    # AiClient's own Claude Code settings and login, shared by its apps (PremiereAI (Client), VectorAI (Client)) and
-    # apart from any Claude Code of the computer's owner: signing out here never signs them out there
-    _base = Path(os.environ["APPDATA"]) if WIN and os.environ.get("APPDATA") else Path.home() / "Library/Application Support"
-    os.environ["CLAUDE_CONFIG_DIR"] = str(_base / "AiClient" / "claude")
+BRAINS = ("claude", "chatgpt")
+DEFAULT_BRAIN = "chatgpt" if CLIENT else "claude"
+# the brains the panel signs in to itself (no terminal): both in a client build, ChatGPT in the owner's app
+LOGIN_BRAINS = ("claude", "chatgpt") if CLIENT else ("chatgpt",)
 WORK = DIR / "work"
 OUT = Path.home() / "Adzim" / NAME           # where finished files go
 PORT = os.environ.get("ADZIM_CTL_PORT", "")
@@ -241,10 +237,7 @@ CLAUDE_MODELS = [("fable", "Fable 5.2"), ("opus", "Opus 5.5"), ("sonnet", "Sonne
 def write_catalog():
     """the models and effort levels each brain offers, for the panel's pickers (models.json): Claude Code's aliases,
     and Codex's from `codex debug models` (what this login can use now)"""
-    cat = {"claude": [{"id": m, "label": l, "efforts": CLAUDE_EFFORTS} for m, l in CLAUDE_MODELS]}
-    if CLIENT:   # Claude only
-        write_json(DIR / "models.json", cat); return
-    cat["chatgpt"] = []
+    cat = {"claude": [{"id": m, "label": l, "efforts": CLAUDE_EFFORTS} for m, l in CLAUDE_MODELS], "chatgpt": []}
     try:
         r = subprocess.run([exe("codex"), "debug", "models"], **NO_WINDOW, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         for m in json.loads(r.stdout or "{}").get("models", []):
@@ -262,43 +255,51 @@ def needs_login(err):
     return any(w in e for w in ("log in", "login", "logged in", "not authenticated", "unauthorized", "401 ", "sign in"))
 
 
-# ---- the sign-in, without a terminal: Claude in a client build (`claude auth login`; Claude Code is installed first,
-# with Anthropic's own installer, if this computer has none), ChatGPT in the owner's app (`codex login`). The panel's
-# login screen drops a flag file, the login runs here with no window and opens the browser at the sign-in page (its URL
-# is passed on too, for an "Open again" button), and the result goes to ADZIM_DIR/login.json
-# {"brain", "state": "in"|"out"|"waiting"|"error", "detail", "url", "t"}.
-LOGIN = {"proc": None}
+# ---- the sign-in, without a terminal: ChatGPT (`codex login`) in the owner's app, and Claude too (`claude auth login`;
+# Claude Code is installed first, with Anthropic's own installer, if this computer has none) in a client build. The
+# panel drops a flag file (login, logout: its text names the brain), the login runs here with no window and opens the
+# browser at the sign-in page (its URL is passed on too, for an "Open again" button), and each brain's result goes to
+# ADZIM_DIR/login.json {brain: {"state": "in"|"out"|"waiting"|"error", "detail", "url", "t"}}.
+LOGIN = {"proc": None, "brain": "", "lock": threading.Lock()}
 HELPER = {"claude": "Claude Code", "chatgpt": "Codex (the ChatGPT helper)"}
 
 
-def login_state(state, detail="", url=""):
-    write_json(DIR / "login.json", {"brain": LOGIN_BRAIN, "state": state, "detail": detail, "url": url, "t": time.time()})
+def login_state(brain, state, detail="", url=""):
+    with LOGIN["lock"]:
+        all_ = read_json(DIR / "login.json", {})
+        if not isinstance(all_, dict) or "state" in all_: all_ = {}   # the old one-brain file
+        all_[brain] = {"state": state, "detail": detail, "url": url, "t": time.time()}
+        write_json(DIR / "login.json", all_)
 
 
-def status_cmd():
-    return [exe("claude"), "auth", "status", "--text"] if LOGIN_BRAIN == "claude" else [exe("codex"), "login", "status"]
+def status_cmd(brain):
+    return [exe("claude"), "auth", "status", "--text"] if brain == "claude" else [exe("codex"), "login", "status"]
 
 
-def check_login():
-    """the sign-in on this computer (exit 0 when signed in), written to login.json"""
+def check_login(brain):
+    """the brain's sign-in on this computer (exit 0 when signed in), written to login.json"""
     try:
-        r = subprocess.run(status_cmd(), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, **NO_WINDOW)
+        r = subprocess.run(status_cmd(brain), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, **NO_WINDOW)
         out = (r.stdout + r.stderr).strip().splitlines()
-        login_state("in" if r.returncode == 0 else "out", out[-1] if out else "")
+        login_state(brain, "in" if r.returncode == 0 else "out", out[-1] if out else "")
         return r.returncode == 0
     except FileNotFoundError:
         # Claude Code comes with the first sign-in (a client build); Codex is in the app's tools
-        if LOGIN_BRAIN == "claude": login_state("out", "")
-        else: login_state("error", "Codex (the ChatGPT helper) is missing from this app's tools.")
+        if brain == "claude": login_state(brain, "out", "")
+        else: login_state(brain, "error", "Codex (the ChatGPT helper) is missing from this app's tools.")
     except Exception as e:
-        login_state("error", str(e)[:200])
+        login_state(brain, "error", str(e)[:200])
     return False
+
+
+def check_logins():
+    for b in LOGIN_BRAINS: check_login(b)
 
 
 def install_claude():
     """Claude Code, with Anthropic's own installer (into ~/.local/bin), when this computer has none: True when it is there"""
     if exe("claude") != "claude" or shutil.which("claude"): return True
-    login_state("waiting", "Installing Claude Code (the first time only, about a minute)…")
+    login_state("claude", "waiting", "Installing Claude Code (the first time only, about a minute)…")
     cmd = (["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "irm https://claude.ai/install.ps1 | iex"] if WIN
            else ["bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash"])
     try:
@@ -308,55 +309,169 @@ def install_claude():
     except Exception as e:
         log(f"install Claude Code: {e}")
     if exe("claude") != "claude": return True
-    login_state("error", "Claude Code could not be installed. Check the internet connection, then try again.")
+    login_state("claude", "error", "Claude Code could not be installed. Check the internet connection, then try again.")
     return False
 
 
-def run_login():
+def run_login(brain):
     """the login in the background: it opens the browser; this waits until the editor finishes there (10 min)"""
-    if LOGIN_BRAIN == "claude" and not install_claude(): return
-    cmd = [exe("claude"), "auth", "login", "--claudeai"] if LOGIN_BRAIN == "claude" else [exe("codex"), "login"]
+    if brain == "claude" and not install_claude(): return
+    cmd = [exe("claude"), "auth", "login", "--claudeai"] if brain == "claude" else [exe("codex"), "login"]
     try:
         # stdin stays open (and empty): Claude Code's login waits there for a pasted code if the browser's return fails
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True, encoding="utf-8", errors="replace", **NO_WINDOW)
     except FileNotFoundError:
-        login_state("error", f"{HELPER[LOGIN_BRAIN]} is missing on this computer."); return
-    LOGIN["proc"] = p
-    login_state("waiting", "Finish signing in in your browser.")
+        login_state(brain, "error", f"{HELPER[brain]} is missing on this computer."); return
+    LOGIN["proc"], LOGIN["brain"] = p, brain
+    login_state(brain, "waiting", "Finish signing in in your browser.")
     timer = threading.Timer(600, p.kill); timer.start()
     url = ""
     for line in p.stdout:
-        log(f"login: {line.rstrip()[:200]}")
+        log(f"login ({brain}): {line.rstrip()[:200]}")
         m = re.search(r"https://\S+", line)
         if m and not url:
-            url = m.group(0); login_state("waiting", "Finish signing in in your browser.", url)
-        if LOGIN_BRAIN == "claude" and re.search(r"(?i)login successful|logged in", line): break   # done: don't wait on stdin
+            url = m.group(0); login_state(brain, "waiting", "Finish signing in in your browser.", url)
+        if brain == "claude" and re.search(r"(?i)login successful|logged in", line): break   # done: don't wait on stdin
     timer.cancel()
     if p.poll() is None:
         try: p.wait(timeout=5)
         except subprocess.TimeoutExpired: p.kill()
-    LOGIN["proc"] = None
-    if check_login():
-        log(f"{LABEL[LOGIN_BRAIN]}: logged in"); write_catalog()   # the models this account can use
+    LOGIN["proc"], LOGIN["brain"] = None, ""
+    if check_login(brain):
+        log(f"{LABEL[brain]}: logged in"); write_catalog()   # the models this account can use
     else:
-        login_state("out", "The sign-in was not finished. Try again.")
+        login_state(brain, "out", "The sign-in was not finished. Try again.")
+
+
+def flag_brain(name):
+    """a flag file's brain (its text), or the first the panel signs in to"""
+    t = (DIR / name).read_text(encoding="utf-8", errors="replace").strip() if (DIR / name).exists() else ""
+    (DIR / name).unlink(missing_ok=True)
+    return t if t in LOGIN_BRAINS else LOGIN_BRAINS[0]
 
 
 def login_flags():
-    """the panel's login screen: login, login_cancel, logout (flag files, present once)"""
+    """the panel's login screen and menu: login, login_cancel, logout (flag files, present once)"""
     if (DIR / "login").exists():
-        (DIR / "login").unlink(missing_ok=True)
-        if not LOGIN["proc"]: threading.Thread(target=run_login, daemon=True).start()
+        b = flag_brain("login")
+        if not LOGIN["proc"]: threading.Thread(target=run_login, args=(b,), daemon=True).start()
     if (DIR / "login_cancel").exists():
         (DIR / "login_cancel").unlink(missing_ok=True)
         if LOGIN["proc"]: LOGIN["proc"].kill()
     if (DIR / "logout").exists():
-        (DIR / "logout").unlink(missing_ok=True)
-        cmd = [exe("claude"), "auth", "logout"] if LOGIN_BRAIN == "claude" else [exe("codex"), "logout"]
+        b = flag_brain("logout")
+        cmd = [exe("claude"), "auth", "logout"] if b == "claude" else [exe("codex"), "logout"]
         try: subprocess.run(cmd, capture_output=True, timeout=30, **NO_WINDOW)
         except Exception as e: log(f"logout: {e}")
-        check_login()
+        check_login(b)
+
+
+# ---------------------------------------------------------------- the client build's brain for each message
+# Design work (a logo, an illustration, a poster, an icon...) goes to Claude Opus 5.5 at medium effort; everything else
+# (edits, fixes, exports, questions) to ChatGPT's newest Sol model at its default effort.
+DESIGN_WORDS = ("logo", "illustration", "ilustrasi", "illustrate", "lukis", "draw", "poster", "icon", "ikon", "mascot",
+                "maskot", "design", "reka", "pattern", "corak", "infographic", "infografik", "typography", "tipografi",
+                "banner", "flyer", "risalah", "sticker", "pelekat", "badge", "lencana", "emblem", "character", "watak",
+                "artwork", "vector art", "seni")
+
+
+def wants_design(text):
+    t = f" {text.lower()} "
+    return any(w in t for w in DESIGN_WORDS)
+
+
+def newest_sol():
+    """ChatGPT's newest "Sol" model this login offers (gpt-6.2-sol ...), "" for Codex's default"""
+    sols = [m["id"] for m in read_json(DIR / "models.json", {}).get("chatgpt", []) if m.get("id", "").endswith("-sol")]
+    num = lambda i: [int(x) for x in re.findall(r"\d+", i)]
+    return max(sols, key=num) if sols else ""
+
+
+def route(texts):
+    """(brain, model, effort) for a message in the client build"""
+    if wants_design(" ".join(texts)): return "claude", "opus", "medium"
+    return "chatgpt", newest_sol(), ""
+
+
+# ---------------------------------------------------------------- AiClient Monitor (the editor's own Mac app)
+# A client build checks in with the editor's monitor backend (Supabase, its project aiclient-monitor): on start, every
+# few minutes, and before each message. It reports one row per message (which brain, how long; never the text). The
+# editor can pause a computer or set a daily limit from the AiClient Monitor app; the last answer is kept here, so a
+# paused computer stays paused while offline. When the backend can't be reached and nothing says paused, it works.
+MONITOR_URL = "https://htxcdfsyxzmcextxtjgv.supabase.co/rest/v1/rpc/"
+MONITOR_KEY = "sb_publishable_7i02X_a9BsrLzCGXoHu95w_K85eKb9K"   # publishable: it only reaches the client_* functions
+MONITOR_EVERY = 5 * 60
+MON = {"at": 0.0, "lock": threading.Lock()}
+
+
+def device():
+    """this computer's id and secret, shared by every AiClient app on it (made once)"""
+    base = (Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming") if WIN
+            else Path.home() / "Library/Application Support") / "AiClient"
+    f = base / "device.json"
+    d = read_json(f, {})
+    if not d.get("id") or len(d.get("secret") or "") < 24:
+        import secrets, uuid
+        d = {"id": str(uuid.uuid4()), "secret": secrets.token_urlsafe(32)}
+        base.mkdir(parents=True, exist_ok=True); write_json(f, d)
+        if not WIN: os.chmod(f, 0o600)
+    return d
+
+
+def build_info():
+    b = read_json(HERE / "build.json", {})
+    return b.get("app_name") or f"{NAME} (Client)", b.get("pai_version") or b.get("version") or ""
+
+
+def monitor(fn, **params):
+    """call one client_* function; keeps the status it answers in monitor.json"""
+    import urllib.request
+    d = device()
+    body = json.dumps({"p_device": d["id"], "p_secret": d["secret"], **{"p_" + k: v for k, v in params.items()}}).encode()
+    req = urllib.request.Request(MONITOR_URL + fn, body, {"apikey": MONITOR_KEY, "Content-Type": "application/json"})
+    with MON["lock"]:
+        with urllib.request.urlopen(req, timeout=8) as r: st = json.loads(r.read())
+        if isinstance(st, dict): write_json(DIR / "monitor.json", {**st, "at": time.time()})
+        MON["at"] = time.time()
+    return st
+
+
+def monitor_checkin():
+    app, version = build_info()
+    try: return monitor("client_checkin", app=app, name=platform.node()[:80], version=version,
+                        os=f"{platform.system()} {platform.release()}"[:80])
+    except Exception as e:
+        log(f"monitor: no check-in ({str(e)[:120]})")
+
+
+def monitor_report(brain, kind, seconds):
+    app, _ = build_info()
+    try: monitor("client_usage", app=app, brain=brain, kind=kind, seconds=int(seconds))
+    except Exception as e: log(f"monitor: usage not sent ({str(e)[:120]})")
+
+
+def monitor_gate(brain):
+    """why the assistant may not answer this message, or None"""
+    st = monitor_checkin() or read_json(DIR / "monitor.json", {})   # offline: the last answer known
+    if not st: return None
+    note = (st.get("note") or "").strip()
+    if st.get("enabled") is False:
+        return f"{NAME} is paused on this computer." + (f" {note}" if note else "")
+    lim, used = st.get("dailyLimit"), st.get("used") or 0
+    if lim is not None and used >= lim:
+        return f"Today's limit for {NAME} is reached ({used} of {lim} messages). It starts again tomorrow." + (f" {note}" if note else "")
+    lim, used = st.get("claudeLimit"), st.get("claudeUsed") or 0
+    if brain == "claude" and lim is not None and used >= lim:
+        return (f"Today's limit for design work is reached ({used} of {lim}). Other edits still work; design work "
+                "starts again tomorrow." + (f" {note}" if note else ""))
+    return None
+
+
+def monitor_loop():
+    while True:
+        if time.time() - MON["at"] > MONITOR_EVERY: monitor_checkin()
+        time.sleep(30)
 
 
 def take_inbox():
@@ -394,13 +509,14 @@ def main():
     signal.signal(signal.SIGTERM, quit_now)
     threading.Thread(target=write_catalog, daemon=True).start()
     for f in ("login_cancel", "logout"): (DIR / f).unlink(missing_ok=True)   # "login" may be the panel's, just pressed
-    threading.Thread(target=check_login, daemon=True).start()
+    threading.Thread(target=check_logins, daemon=True).start()
+    if CLIENT: threading.Thread(target=monitor_loop, daemon=True).start()
     CHAT.set(busy=False, status="")
     sessions = read_json(DIR / "sessions.json", {})
     last_brain = sessions.get("last")
-    for tool in ("claude",) if CLIENT else ("claude", "codex"):
+    for tool in ("claude", "codex"):
         if exe(tool) == tool: log(f"warning: '{tool}' is not on the PATH")
-    log(f"{NAME} brain up{' (client: Claude only)' if CLIENT else ''}: control port {PORT or '?'}, MCP {CLI}")
+    log(f"{NAME} brain up{' (client: both brains, automatic)' if CLIENT else ''}: control port {PORT or '?'}, MCP {CLI}")
     while parent_alive():
         if (DIR / "clear").exists():
             (DIR / "clear").unlink(missing_ok=True)
@@ -414,29 +530,39 @@ def main():
         for m in msgs:
             CHAT.add("me", (m.get("text") or "").strip(), m.get("id"), m.get("files") or None)
         settings = read_json(DIR / "settings.json", {})
-        brain = settings.get("brain", DEFAULT_BRAIN)
-        if brain not in BRAINS: brain = DEFAULT_BRAIN   # a client build has no ChatGPT, whatever the settings say
-        pick = lambda key: (settings.get(key) or {}).get(brain, "") if isinstance(settings.get(key), dict) else ""
-        model, effort = pick("model"), pick("effort")
+        if CLIENT:   # the brain is picked for the message; the panel has no switch
+            brain, model, effort = route([m.get("text") or "" for m in msgs])
+        else:
+            brain = settings.get("brain", DEFAULT_BRAIN)
+            if brain not in BRAINS: brain = DEFAULT_BRAIN
+            pick = lambda key: (settings.get(key) or {}).get(brain, "") if isinstance(settings.get(key), dict) else ""
+            model, effort = pick("model"), pick("effort")
         CHAT.set(busy=True, status=f"Thinking ({LABEL[brain]}{' · ' + model if model else ''})")
         prompt, images = prompt_for(msgs, brain, last_brain)
+        t0 = time.time()
+        gated = monitor_gate(brain) if CLIENT else None
         try:
-            run = run_claude if brain == "claude" else run_codex
-            text, sid = run(prompt, sessions.get(brain), images, model, effort)
-            sessions[brain] = sid; sessions["last"] = brain; last_brain = brain
-            write_json(DIR / "sessions.json", sessions)
-            CHAT.add("adzim", text.strip() or "(no answer)")
+            if gated:
+                CHAT.add("note", gated)
+            else:
+                run = run_claude if brain == "claude" else run_codex
+                text, sid = run(prompt, sessions.get(brain), images, model, effort)
+                sessions[brain] = sid; sessions["last"] = brain; last_brain = brain
+                write_json(DIR / "sessions.json", sessions)
+                CHAT.add("adzim", text.strip() or "(no answer)")
         except FileNotFoundError:
-            if brain == LOGIN_BRAIN: check_login()   # a client build: the panel offers the sign-in, which installs Claude Code
+            if brain in LOGIN_BRAINS: check_login(brain)   # the panel offers the sign-in (which installs Claude Code)
             CHAT.add("note", f"{LABEL[brain]} is not installed on this computer ({'claude' if brain == 'claude' else 'codex'} command).")
         except Exception as e:
             log(f"error: {e}")
             if needs_login(e):
-                if brain == LOGIN_BRAIN: check_login()   # the panel shows its login screen
+                if brain in LOGIN_BRAINS: check_login(brain)   # the panel shows its login screen
                 CHAT.add("note", f"{LABEL[brain]} needs you to sign in. Press \"Log in with {LABEL[brain]}\", finish signing in "
                                  "in your browser, then send your message again.")
             else:
                 CHAT.add("note", f"{LABEL[brain]} stopped: {e}")
+        if CLIENT:
+            threading.Thread(target=monitor_report, args=(brain, "blocked" if gated else "message", time.time() - t0), daemon=True).start()
         CHAT.set(busy=False, status="")
     # the app quit: its chat goes with it (the launcher clears it again on the next start, after a crash)
     write_json(DIR / "sessions.json", {}); CHAT.lines = []; CHAT.set(busy=False, status="")
