@@ -1,7 +1,7 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-  Stage "VectorAI (Client)" (ChatGPT only, for AiClient) into an AiClient folder on Windows.
+  Stage "VectorAI (Client)" (Claude only, for AiClient) into an AiClient folder on Windows.
 
 .DESCRIPTION
   Called by filmcraft-adzim's adzim\build-client.ps1, which builds PremiereAI (Client), downloads the tools and makes
@@ -15,7 +15,8 @@
     adzim\                  kraf_otak.py (the brain), VEKTORKRAF.md (its guide), vectorcraft-cli.exe (its MCP server),
                             build.json (client, app_name, port, engine, version, update_url),
                             app-icon.png and app.ico (the icon with its red CLIENT ribbon)
-    tools\                  codex.exe, uv.exe, ffmpeg.exe … copied from -Tools
+    tools\                  uv.exe, ffmpeg.exe … copied from -Tools (not codex.exe: Claude only; Claude Code comes with
+                            the panel's first sign-in, from Anthropic's own installer)
     LICENSE-MIT, LICENSE-APACHE, NOTICE, licenses\
 
 .EXAMPLE
@@ -64,7 +65,7 @@ $Launcher = Join-Path $Root "adzim\launcher\target\$Target\release\aiclient-laun
 foreach ($f in @((Join-Path $Bin $Engine), (Join-Path $Bin 'vectorcraft-cli.exe'), $Launcher)) {
   if (-not (Test-Path -LiteralPath $f)) { throw "missing $f (build first, without -SkipBuild)" }
 }
-foreach ($t in 'codex.exe', 'uv.exe') {
+foreach ($t in @('uv.exe')) {
   if (-not (Test-Path -LiteralPath (Join-Path $Tools $t))) { throw "missing $t in $Tools" }
 }
 
@@ -75,7 +76,7 @@ New-Item -ItemType Directory -Force -Path $Adz, (Join-Path $App 'tools') | Out-N
 Copy-Item -LiteralPath $Launcher -Destination (Join-Path $App "$Name.exe")
 Copy-Item -LiteralPath (Join-Path $Bin $Engine) -Destination $App
 Copy-Item -LiteralPath (Join-Path $Bin 'vectorcraft-cli.exe') -Destination $Adz
-Copy-Item -Path (Join-Path $Tools '*') -Destination (Join-Path $App 'tools') -Recurse
+Copy-Item -Path (Join-Path $Tools '*') -Destination (Join-Path $App 'tools') -Recurse -Exclude 'codex*'
 foreach ($f in 'kraf_otak.py', 'VEKTORKRAF.md') { Copy-Item -LiteralPath (Join-Path $Root "adzim\$f") -Destination $Adz }
 # its own icon, with a red CLIENT ribbon: the window and taskbar (app-icon.png, read by the engine) and the Start menu
 # shortcut (app.ico, used by build-client.ps1's installer)

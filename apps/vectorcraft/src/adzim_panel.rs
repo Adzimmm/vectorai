@@ -16,8 +16,8 @@
 //!
 //! The "A" button at the bottom right, or ⌘⇧A, opens and closes it.
 //!
-//! AiClient (`"client": true` in the build's `adzim/build.json`, the build given to clients, mostly on Windows): ChatGPT
-//! only, its own data folder (`ADZIM_DIR` from its launcher), and new versions announced from the public release
+//! AiClient (`"client": true` in the build's `adzim/build.json`, the build given to clients, mostly on Windows): Claude
+//! only (each client signs in to their own Claude account from the panel), its own data folder (`ADZIM_DIR` from its launcher), and new versions announced from the public release
 //! repo's `latest.json` with a Download button.
 
 use std::collections::BTreeMap;
@@ -173,14 +173,25 @@ fn read_build() -> Option<Build> {
     .clone()
 }
 
-/// An AiClient build (for clients: ChatGPT only, updates are downloads).
+/// An AiClient build (for clients: Claude only, updates are downloads).
 fn is_client() -> bool {
     read_build().is_some_and(|b| b.client)
 }
 
-/// The brains this build offers: a client build has ChatGPT only.
+/// The brains this build offers: a client build has Claude only.
 fn brains() -> &'static [(&'static str, &'static str)] {
-    if is_client() { &BRAINS[1..] } else { &BRAINS }
+    if is_client() { &BRAINS[..1] } else { &BRAINS }
+}
+
+/// The brain the panel's own sign-in screen is for (the brain signs in with no terminal, through `login.json`): Claude in
+/// a client build, ChatGPT in the owner's own app (where Claude Code is signed in to in Terminal).
+fn login_brain() -> &'static str {
+    if is_client() { "claude" } else { "chatgpt" }
+}
+
+/// That brain's name, and the company whose page the sign-in opens.
+fn login_names() -> (&'static str, &'static str) {
+    if is_client() { ("Claude", "Anthropic") } else { ("ChatGPT", "OpenAI") }
 }
 
 /// "1.10" > "1.9": dotted numbers compared part by part.
@@ -599,12 +610,14 @@ impl Panel {
         let _ = std::fs::write(self.dir.join(name), b"1");
     }
 
-    /// ChatGPT is the brain and is not signed in on this computer: the panel shows its login screen.
+    /// The brain with the panel's own sign-in (Claude in a client build) is not signed in on this computer: the panel
+    /// shows its login screen.
     fn needs_login(&self) -> bool {
-        self.brain == "chatgpt" && matches!(self.login_state.as_str(), "out" | "waiting" | "error")
+        self.brain == login_brain() && matches!(self.login_state.as_str(), "out" | "waiting" | "error")
     }
 
-    /// Starts ChatGPT's sign-in: the brain runs `codex login` with no window, which opens OpenAI's page in the browser.
+    /// Starts the sign-in: the brain runs `claude auth login` (a client build, installing Claude Code first if this
+    /// computer has none) or `codex login` with no window, which opens the sign-in page in the browser.
     fn start_login(&mut self) {
         self.ensure_brain();
         self.flag("login");
@@ -827,7 +840,7 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     let working = p.busy || !p.pending.is_empty();
     let running = p.brain_running();
     let (dot, words) = if p.needs_login() {
-        (Color32::from_rgb(0xff, 0xb0, 0x20), if p.login_state == "waiting" { "ChatGPT · signing in…".to_string() } else { "ChatGPT · not signed in".to_string() })
+        (Color32::from_rgb(0xff, 0xb0, 0x20), if p.login_state == "waiting" { format!("{} · signing in…", login_names().0) } else { format!("{} · not signed in", login_names().0) })
     } else if !p.note.is_empty() {
         (Color32::from_rgb(0xff, 0x4d, 0x5e), short(&p.note, 60))
     } else if working {
@@ -892,16 +905,17 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
                     ui.separator();
                     ui.add_space(4.0);
                     let wide = |text: String| egui::Button::new(RichText::new(text).font(font(12.0))).corner_radius(8.0).min_size(vec2(230.0, 26.0));
-                    if p.brain == "chatgpt" {
-                        // ChatGPT signs in through the browser, from the panel: no terminal
+                    if p.brain == login_brain() {
+                        // signs in through the browser, from the panel: no terminal
+                        let name = login_names().0;
                         if p.login_state == "in" {
-                            ui.label(RichText::new("Signed in to ChatGPT").font(font(11.0)).color(t.text_dim));
+                            ui.label(RichText::new(format!("Signed in to {name}")).font(font(11.0)).color(t.text_dim));
                             ui.add_space(2.0);
-                            if ui.add(wide("Log out of ChatGPT".into())).on_hover_text("Sign out of ChatGPT on this computer").clicked() {
+                            if ui.add(wide(format!("Log out of {name}"))).on_hover_text(format!("Sign out of {name} on this computer")).clicked() {
                                 p.flag("logout");
                                 p.menu_open = false;
                             }
-                        } else if ui.add(wide("Log in with ChatGPT".into())).on_hover_text("Opens ChatGPT's sign-in page in your browser").clicked() {
+                        } else if ui.add(wide(format!("Log in with {name}"))).on_hover_text(format!("Opens {name}'s sign-in page in your browser")).clicked() {
                             p.start_login();
                             p.menu_open = false;
                         }
@@ -1004,7 +1018,7 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
         ui.add_space(6.0);
     }
 
-    // ---- ChatGPT not signed in: the login screen takes the place of the chat
+    // ---- not signed in: the login screen takes the place of the chat
     if p.needs_login() {
         login_screen(ui, p, t);
         return close;
@@ -1257,19 +1271,20 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     close
 }
 
-/// The login screen: ChatGPT is signed in to in the browser (the brain runs `codex login` with no window), and the panel
-/// follows it through `login.json`. The editor never sees a terminal.
+/// The login screen: Claude (a client build) or ChatGPT is signed in to in the browser (the brain runs `claude auth login`
+/// or `codex login` with no window), and the panel follows it through `login.json`. The editor never sees a terminal.
 fn login_screen(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) {
     let waiting = p.login_state == "waiting";
+    let (name, company) = login_names();
     ui.add_space((ui.available_height() * 0.12).min(48.0));
     ui.vertical_centered(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
         avatar(ui.painter(), r.center(), 28.0, t);
         ui.add_space(12.0);
-        ui.label(RichText::new("Sign in to ChatGPT").font(font(16.0)).strong().color(t.text));
+        ui.label(RichText::new(format!("Sign in to {name}")).font(font(16.0)).strong().color(t.text));
         ui.add_space(4.0);
         ui.label(
-            RichText::new("Adzim works with your own ChatGPT account.\nSign in once on this computer: it opens in your browser.")
+            RichText::new(format!("Adzim works with your own {name} account.\nSign in once on this computer: it opens in your browser."))
                 .font(font(12.0))
                 .color(t.text_dim),
         );
@@ -1296,11 +1311,11 @@ fn login_screen(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) {
             }
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f32(POLL_SECS));
         } else {
-            let b = egui::Button::new(RichText::new("Log in with ChatGPT").font(font(13.5)).strong().color(Color32::WHITE))
+            let b = egui::Button::new(RichText::new(format!("Log in with {name}")).font(font(13.5)).strong().color(Color32::WHITE))
                 .fill(t.accent)
                 .corner_radius(10.0)
                 .min_size(vec2(220.0, 36.0));
-            if ui.add(b).on_hover_text("Opens ChatGPT's sign-in page in your browser").clicked() {
+            if ui.add(b).on_hover_text(format!("Opens {name}'s sign-in page in your browser")).clicked() {
                 p.start_login();
             }
             if !p.login_detail.is_empty() && p.login_state == "error" || p.login_detail.contains("Try again") {
@@ -1310,7 +1325,7 @@ fn login_screen(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) {
         }
         ui.add_space(18.0);
         ui.label(
-            RichText::new("Your password goes only to OpenAI's own page.\nAdzim's work counts toward your ChatGPT plan.")
+            RichText::new(format!("Your password goes only to {company}'s own page.\nAdzim's work counts toward your {name} plan."))
                 .font(font(10.5))
                 .color(t.text_faint),
         );

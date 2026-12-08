@@ -1,7 +1,7 @@
 //! AiClient's launcher for VectorAI on Windows: what `adzim/app-launcher.zsh` does on the Mac.
 //!
 //! Installed as `<App>\VectorAI (Client).exe` beside the engine (`vectorcraft.exe`), `adzim\` (the brain
-//! `kraf_otak.py`, `build.json`, `vectorcraft-cli.exe`) and `tools\` (codex.exe, uv.exe, ffmpeg.exe). It:
+//! `kraf_otak.py`, `build.json`, `vectorcraft-cli.exe`) and `tools\` (uv.exe, ffmpeg.exe; Claude Code is installed by the panel's first sign-in). It:
 //! 1. reads `adzim\build.json`: `app_name`, `port`, `engine`;
 //! 2. keeps the engine's settings in `%APPDATA%\<app_name>` and Adzim's chat in its `adzim\`, and starts the chat empty;
 //! 3. opens the engine's control channel on `port` with a fresh token (64 hex), which Adzim's MCP server uses;
@@ -61,7 +61,7 @@ fn log_file(p: &Path) -> Stdio {
     std::fs::OpenOptions::new().create(true).append(true).open(p).map_or_else(|_| Stdio::null(), Stdio::from)
 }
 
-/// Ends this app's brain (the pid the panel wrote), with everything it started (uv → python → codex). Only when that
+/// Ends this app's brain (the pid the panel wrote), with everything it started (uv → python → claude). Only when that
 /// pid is still a uv or python process: a pid left from a crash may belong to something else by now.
 fn end_brain(dir: &Path) {
     let pid_file = dir.join("brain.pid");

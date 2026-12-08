@@ -7,7 +7,7 @@ NAME="VectorAI"
 DIR="$HOME/Library/Application Support/VektorKraf/adzim"
 PORT=${VEKTORKRAF_PORT:-7994}
 OUTDIR="$HOME/Adzim/VectorAI"
-# AiClient (make_app.sh --client fills CLIENT_NAME in): its own data folder and port, ChatGPT only
+# AiClient (make_app.sh --client fills CLIENT_NAME in): its own data folder and port, Claude only
 CLIENT_NAME=""
 if [[ -n $CLIENT_NAME ]]; then
   NAME=$CLIENT_NAME

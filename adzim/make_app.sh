@@ -2,7 +2,7 @@
 # Build VectorAI.app (VectorCraft, the AdzimKraf fork, with Adzim's panel) and install it, so it shows in Spotlight
 # and Launchpad.
 #   adzim/make_app.sh [--skip-build] [--dest /Applications] [--client]
-# --client: "VectorAI (Client)", the AiClient build given to clients (ChatGPT only, its own data folder and port 7996,
+# --client: "VectorAI (Client)", the AiClient build given to clients (Claude only, its own data folder and port 7996,
 # updates from the public release repo), installed beside VectorAI to try it on the Mac; clients get the Windows build
 # (adzim/build-client-part.ps1, called by filmcraft-adzim's adzim/build-client.ps1).
 # Signed ad hoc: for this Mac only. Low parallelism, for an 8 GB Mac.
