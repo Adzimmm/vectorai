@@ -53,7 +53,21 @@ impl eframe::App for App {
         #[cfg(windows)]
         super::windows_symbol_chars::raw_input_hook(raw);
         self.app.raw_input(ctx, raw);
-        file_access::unconfined(|| embed::before_input(ctx, |out| self.app.frame_input(out)));
+        file_access::unconfined(|| {
+            embed::before_input(ctx, |mut out| {
+                // VektorKraf: keys typed into the Adzim chat run no shortcut (tool keys, Undo of the artwork, ...)
+                if crate::adzim_panel::typing() {
+                    use craft::ui::runtime::commands::FireSource;
+                    let keys = |f: &craft::ui::runtime::commands::Fired| {
+                        f.source == FireSource::Key
+                            || (f.source == FireSource::Menu && matches!(f.command.id.as_str(), "edit.undo" | "edit.redo" | "edit.clear" | "edit.delete"))
+                    };
+                    out.fired.retain(|f| !keys(f));
+                    out.dimmed.retain(|f| !keys(f));
+                }
+                self.app.frame_input(out)
+            })
+        });
         BEACON.enter(Stage::Idle);
     }
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

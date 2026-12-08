@@ -1455,7 +1455,14 @@ fn window(ctx: &egui::Context, p: &mut Panel) {
     if close {
         p.open = false;
         p.menu_open = false;
+        p.input_focused = false;
     }
+}
+
+/// Whether the editor is typing in the Adzim chat box: the app then runs none of the shortcuts those keys fired
+/// (the panel is drawn after the app's interface, so the key stage can take its keys for the canvas's tools).
+pub fn typing() -> bool {
+    PANEL.lock().ok().and_then(|g| g.as_ref().map(|p| p.open && p.input_focused)).unwrap_or(false)
 }
 
 /// Draws the "A" button and, when open, the panel. Call once per frame, after the app's own interface.
