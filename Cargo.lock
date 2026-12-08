@@ -1702,7 +1702,7 @@ dependencies = [
  "hayro-jpeg2000",
  "image",
  "image-webp",
- "jpeg-encoder 0.7.1",
+ "jpeg-encoder",
  "png 0.18.1",
  "rayon",
  "serde_json",
@@ -4526,12 +4526,6 @@ dependencies = [
  "getrandom 0.4.3",
  "libc",
 ]
-
-[[package]]
-name = "jpeg-encoder"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b454d911ac55068f53495488d8ccd0646eaa540c033a28ee15b07838afafb01f"
 
 [[package]]
 name = "jpeg-encoder"
@@ -8405,7 +8399,7 @@ dependencies = [
  "craft-stream-codecs",
  "flate2",
  "image",
- "jpeg-encoder 0.6.1",
+ "jpeg-encoder",
  "kurbo 0.13.1",
  "proptest",
  "serde",
@@ -8640,7 +8634,7 @@ dependencies = [
  "flate2",
  "getrandom 0.4.3",
  "image",
- "jpeg-encoder 0.6.1",
+ "jpeg-encoder",
  "krilla",
  "kurbo 0.13.1",
  "log",
@@ -8709,7 +8703,7 @@ dependencies = [
  "craft-tiff",
  "flate2",
  "image",
- "jpeg-encoder 0.6.1",
+ "jpeg-encoder",
  "log",
  "proptest",
  "serde_json",
