@@ -85,6 +85,8 @@ fn main() {
     let app = field(&build, "app_name").filter(|s| !s.is_empty()).unwrap_or_else(|| "VectorAI (Client)".into());
     let port: u16 = field(&build, "port").and_then(|p| p.parse().ok()).unwrap_or(7996);
     let engine = here.join(field(&build, "engine").filter(|s| !s.is_empty()).unwrap_or_else(|| "vectorcraft.exe".into()));
+    // a client build (AiClient) or the editor's own app on Windows (adzim/build-windows.ps1: "client": false)
+    let client = field(&build, "client").as_deref() != Some("false");
 
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| here.clone());
     let data = base.join(&app);
@@ -122,7 +124,6 @@ fn main() {
         .env("PATH", &path)
         .env("ADZIM_DIR", &dir)
         .env("ADZIM_TOOLS", &tools)
-        .env("ADZIM_CLIENT", "1")
         .env("ADZIM_APP", "VektorKraf")
         .env("ADZIM_CLI", here.join("adzim").join("vectorcraft-cli.exe"))
         .env("ADZIM_CTL_PORT", port.to_string())
@@ -135,6 +136,9 @@ fn main() {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log_file(&app_log));
+    if client {
+        app_cmd.env("ADZIM_CLIENT", "1");
+    }
     let status = app_cmd.spawn().and_then(|mut c| c.wait());
     if let Err(e) = &status {
         alert(&app, &format!("{app} could not start: {e}\n{}", engine.display()));
