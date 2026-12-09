@@ -1612,7 +1612,7 @@ fn login_screen(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) {
             RichText::new(if is_client() {
                 format!("{} uses two AI brains: Claude for design work, ChatGPT for the rest.\nSign in to {name} once on this computer: it opens in your browser.", bot_name())
             } else {
-                format!("Agent works with your own {name} account.\nSign in once on this computer: it opens in your browser.")
+                format!("Works with your own {name} account.\nSign in once on this computer: it opens in your browser.")
             })
                 .font(font(12.0))
                 .color(t.text_dim),
@@ -1654,7 +1654,7 @@ fn login_screen(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) {
         }
         ui.add_space(18.0);
         ui.label(
-            RichText::new(format!("Your password goes only to {company}'s own page.\n{}'s work counts toward your {name} plan.", bot_name()))
+            RichText::new(format!("Your password goes only to {company}'s own page.\nThe work done here counts toward your {name} plan."))
                 .font(font(10.5))
                 .color(t.text_faint),
         );
