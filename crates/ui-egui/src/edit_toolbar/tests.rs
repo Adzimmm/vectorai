@@ -168,7 +168,7 @@ fn every_tool_is_listed_once_under_a_heading() {
     assert_eq!(listed.len(), all.len());
     assert!(all.iter().all(|id| listed.contains(id)));
     let heads: Vec<&str> = s.iter().map(|(c, _)| *c).collect();
-    assert_eq!(&heads[..3], ["Select", "Shapes", "Draw"]);
+    assert_eq!(&heads[..3], ["Select", "Pen", "Type"]);
     assert!(heads.contains(&"Symbols") && heads.contains(&"Graph"), "{heads:?}");
     assert!(!heads.contains(&"More"), "every tool has a named heading: {heads:?}");
 }
@@ -304,7 +304,7 @@ fn smart_pen_is_in_the_pen_flyout() {
         assert_eq!(slot[slot.len().saturating_sub(2)..], ["quickPen", id], "advanced: {advanced}");
         assert_eq!(s.iter().filter(|ids| ids.contains(&id)).count(), 1, "advanced: {advanced}");
     }
-    assert_eq!(heading(id), "Draw");
+    assert_eq!(heading(id), "Pen");
     assert_eq!(sections().iter().flat_map(|(_, tools)| tools.iter()).filter(|t| t.id == id).count(), 1, "listed once in the drawer");
     // Keyboard Shortcuts lists the window's commands once it has drawn a frame.
     let ctx = ctx();
@@ -446,7 +446,7 @@ fn the_commands_add_move_remove_and_reset_tools() {
     }
     assert!(slots(&app).is_empty());
     app.run("toolbar.addTool", json!({"tool": "pen"})).unwrap();
-    assert_eq!(crate::toolbar::slots(&app), [(Some("Draw"), vec!["pen"])]);
+    assert_eq!(crate::toolbar::slots(&app), [(Some("Pen"), vec!["pen"])]);
 }
 
 #[test]

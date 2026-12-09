@@ -110,7 +110,8 @@ pub struct Prefs {
     pub ctrl_wheel_scrolls_sideways: bool,
     /// A horizontal drag on a numeric field or its label steps its value (#400).
     pub scrub_numeric_fields: bool,
-    /// A two-finger rotation on a Mac trackpad turns the view about the pointer once it reaches 5°.
+    /// A two-finger rotation on a Mac trackpad turns the view about the pointer once it reaches 5°. Off by default in
+    /// VectorAI: a trackpad pinch or scroll turned the view by accident.
     pub trackpad_rotate_view: bool,
     /// A single-key tool shortcut held down chooses its tool until the key is let go, and then the
     /// tool active before comes back; a quick press chooses the tool for good.
@@ -248,8 +249,8 @@ pub struct Prefs {
     /// User Interface › Show Tool Group Labels: the toolbar's group names (Select, Shapes, Draw…);
     /// off (as it ships, #1736), the tools run on from group to group with nothing between them.
     pub tool_group_labels: bool,
-    /// User Interface › Tool Icons: "classic" (the default), the pictures the tools had in 0.24,
-    /// or "current", this version's pictures, which the toolbar, its flyouts, tool cards and the command palette show.
+    /// User Interface › Tool Icons: "familiar" (VectorAI's default: its own icons in the shapes Illustrator users
+    /// know), "classic", the pictures the tools had in 0.24, or "current", this version's pictures, which the toolbar, its flyouts, tool cards and the command palette show.
     pub ui_tool_icons: String,
     pub open_documents_as_tabs: bool,
     pub large_tabs: bool,
@@ -603,7 +604,7 @@ impl Default for Prefs {
             zoom_with_mouse_wheel: false,
             ctrl_wheel_scrolls_sideways: true,
             scrub_numeric_fields: true,
-            trackpad_rotate_view: true,
+            trackpad_rotate_view: false,
             hold_tool_keys: true,
             hold_shortcuts: false,
             key_hold_delay: KEY_HOLD_DELAY,
@@ -688,7 +689,7 @@ impl Default for Prefs {
             show_artboard_shadows: true,
             auto_collapse_icon_panels: false,
             tool_group_labels: false,
-            ui_tool_icons: s("classic"),
+            ui_tool_icons: s("familiar"),
             open_documents_as_tabs: true,
             large_tabs: false,
             ui_scaling: 1.0,

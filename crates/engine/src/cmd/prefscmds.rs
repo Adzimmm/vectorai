@@ -373,7 +373,7 @@ pub const PREF_SPECS: &[PrefSpec] = &[
     p!("showArtboardShadows", "User Interface", "", "Show Artboard Shadows", bool),
     p!("autoCollapseIconPanels", "User Interface", "", "Auto-Collapse Iconic Panels", bool),
     p!("toolGroupLabels", "User Interface", "", "Show Tool Group Labels", bool),
-    p!("uiToolIcons", "User Interface", "", "Tool Icons", choice(&[("current", "Current"), ("classic", "Classic")])),
+    p!("uiToolIcons", "User Interface", "", "Tool Icons", choice(&[("familiar", "Familiar"), ("current", "Current"), ("classic", "Classic")])),
     p!("openDocumentsAsTabs", "User Interface", "", "Open Documents As Tabs", bool),
     p!("largeTabs", "User Interface", "", "Large Tabs", bool),
     p!("systemTitleBar", "User Interface", "", "System Title Bar", bool),

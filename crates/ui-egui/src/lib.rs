@@ -32,6 +32,7 @@ mod brand;
 pub mod canvas;
 pub mod chrome;
 pub mod community;
+pub mod whats_new;
 pub mod control;
 pub mod credits;
 pub mod cursors;

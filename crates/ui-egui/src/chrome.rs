@@ -52,8 +52,8 @@ const PALETTE: &str = "help.commandPalette";
 enum Trailing {
     /// The Safe Mode label, shown only in Safe Mode.
     Safe,
-    /// The community button.
-    Discord,
+    /// VectorAI: the What's New button (`whats_new`), where the community button was.
+    WhatsNew,
     /// The search icon that opens the command palette.
     Search,
     /// The workspace switcher.
@@ -62,13 +62,13 @@ enum Trailing {
 
 impl Trailing {
     /// The controls in the order they are drawn.
-    const SHOWN: [Trailing; 4] = [Trailing::Discord, Trailing::Search, Trailing::Safe, Trailing::Switcher];
+    const SHOWN: [Trailing; 4] = [Trailing::WhatsNew, Trailing::Search, Trailing::Safe, Trailing::Switcher];
 
-    /// The rank the bar gives it up in, lowest first: Discord, then the search. Each is also in a menu, so a hidden one
+    /// The rank the bar gives it up in, lowest first: What's New, then the search. Each is also in a menu, so a hidden one
     /// goes nowhere. Safe Mode and the switcher always show.
     fn rank(self) -> Option<u8> {
         match self {
-            Trailing::Discord => Some(1),
+            Trailing::WhatsNew => Some(1),
             Trailing::Search => Some(2),
             Trailing::Safe | Trailing::Switcher => None,
         }
@@ -83,7 +83,7 @@ impl Trailing {
                     app.run("help.safeMode", json!({})).ok();
                 }
             }
-            Trailing::Discord => crate::community::discord_button(app, ui),
+            Trailing::WhatsNew => crate::whats_new::button(ui),
             // Named as production's search, not after the command's menu row.
             Trailing::Search => {
                 IconButton::command(IconId::new("search"), PALETTE).label(tl!("Search commands")).show(ui);
@@ -132,7 +132,7 @@ fn trailing(ui: &mut Ui, app: &mut VectorcraftApp) {
     });
 }
 
-/// The application bar, the body of the shell's title bar: brand mark, Home and menus, then Discord,
+/// The application bar, the body of the shell's title bar: brand mark, Home and menus, then What's New,
 /// the search and the workspace switcher at the end. The title bar draws
 /// the caption buttons and drags the window; it shows the title only while the menus are in the macOS
 /// menu bar, where the bar has the room the menus leave.
@@ -152,6 +152,7 @@ pub fn app_bar(ui: &mut Ui, _cx: &mut BodyCx<'_>, app: &mut VectorcraftApp) {
     // The title bar reports a caption Close click in its output and never acts on it. The window host sends the close,
     // and a close of the main window goes through the app's close guard, so the unsaved-changes prompt runs as it does
     // for an OS close.
+    crate::whats_new::window(ui.ctx());
     if out.close_requested {
         let ctx = ui.ctx().clone();
         WindowHost::of(&ctx).act(ctx.viewport_id(), WindowAction::Close);

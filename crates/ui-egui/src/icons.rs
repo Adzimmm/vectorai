@@ -19,6 +19,7 @@ pub static LUCIDE_APP_ICONS: AppIcons = AppIcons::new("vectorcraft-lucide", Some
 pub fn register() {
     craft::ui::primitives::register_app_icons(&APP_ICONS);
     craft::ui::primitives::register_app_icons(&LUCIDE_APP_ICONS);
+    craft::ui::primitives::register_app_icons(&FAMILIAR_ICONS);
 }
 
 /// The Classic tool icons whose names the framework's catalog also has: the app's own drawings, as 0.24 drew
@@ -40,20 +41,64 @@ const CLASSIC: &[(&str, &[u8])] = &[
 /// The Classic tool icons the app's set does not hold, for `register_app_icons`, with Lucide's own stroke width.
 pub static CLASSIC_ICONS: AppIcons = AppIcons::new("vectorcraft-classic", Some(2.0), CLASSIC);
 
+/// VectorAI's own tool icons (`assets/icons/vai-*.svg`), drawn for this app in the shapes Illustrator users look for (an
+/// arrow, a pen nib, a T, a rectangle…), in 1.5-unit strokes on a 24-unit view box. The Familiar set shows them.
+const FAMILIAR: &[(&str, &[u8])] = &[
+    ("vai-arc", include_bytes!("../../../assets/icons/vai-arc.svg")),
+    ("vai-blob-brush", include_bytes!("../../../assets/icons/vai-blob-brush.svg")),
+    ("vai-brush", include_bytes!("../../../assets/icons/vai-brush.svg")),
+    ("vai-curvature", include_bytes!("../../../assets/icons/vai-curvature.svg")),
+    ("vai-ellipse", include_bytes!("../../../assets/icons/vai-ellipse.svg")),
+    ("vai-eraser", include_bytes!("../../../assets/icons/vai-eraser.svg")),
+    ("vai-eyedropper", include_bytes!("../../../assets/icons/vai-eyedropper.svg")),
+    ("vai-gradient", include_bytes!("../../../assets/icons/vai-gradient.svg")),
+    ("vai-hand", include_bytes!("../../../assets/icons/vai-hand.svg")),
+    ("vai-line", include_bytes!("../../../assets/icons/vai-line.svg")),
+    ("vai-pen", include_bytes!("../../../assets/icons/vai-pen.svg")),
+    ("vai-pen-add", include_bytes!("../../../assets/icons/vai-pen-add.svg")),
+    ("vai-pen-delete", include_bytes!("../../../assets/icons/vai-pen-delete.svg")),
+    ("vai-pencil", include_bytes!("../../../assets/icons/vai-pencil.svg")),
+    ("vai-polygon", include_bytes!("../../../assets/icons/vai-polygon.svg")),
+    ("vai-rect", include_bytes!("../../../assets/icons/vai-rect.svg")),
+    ("vai-reflect", include_bytes!("../../../assets/icons/vai-reflect.svg")),
+    ("vai-rotate", include_bytes!("../../../assets/icons/vai-rotate.svg")),
+    ("vai-rounded-rect", include_bytes!("../../../assets/icons/vai-rounded-rect.svg")),
+    ("vai-scale", include_bytes!("../../../assets/icons/vai-scale.svg")),
+    ("vai-scissors", include_bytes!("../../../assets/icons/vai-scissors.svg")),
+    ("vai-shape-builder", include_bytes!("../../../assets/icons/vai-shape-builder.svg")),
+    ("vai-shear", include_bytes!("../../../assets/icons/vai-shear.svg")),
+    ("vai-star", include_bytes!("../../../assets/icons/vai-star.svg")),
+    ("vai-type", include_bytes!("../../../assets/icons/vai-type.svg")),
+    ("vai-type-area", include_bytes!("../../../assets/icons/vai-type-area.svg")),
+    ("vai-type-path", include_bytes!("../../../assets/icons/vai-type-path.svg")),
+    ("vai-width", include_bytes!("../../../assets/icons/vai-width.svg")),
+    ("vai-zoom", include_bytes!("../../../assets/icons/vai-zoom.svg")),
+];
+
+/// The Familiar tool icons, for `register_app_icons`, with the app set's stroke width.
+pub static FAMILIAR_ICONS: AppIcons = AppIcons::new("vectorai-familiar", Some(1.5), FAMILIAR);
+
 /// The pictures the tools are shown with (Preferences › User Interface › Tool Icons, `uiToolIcons`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ToolIcons {
     /// The tool icons of this version.
     Current,
     /// The tool icons of version 0.24.
-    #[default]
     Classic,
+    /// VectorAI: its own icons in the shapes Illustrator users know ([`FAMILIAR_ICONS`]), the Current set's for the
+    /// rest.
+    #[default]
+    Familiar,
 }
 
 impl ToolIcons {
-    /// The set `prefs` choose: Current for `current`, else Classic.
+    /// The set `prefs` choose: Current for `current`, Classic for `classic`, else Familiar.
     pub fn of(prefs: &vectorcraft_engine::Prefs) -> Self {
-        if prefs.ui_tool_icons == "current" { ToolIcons::Current } else { ToolIcons::Classic }
+        match prefs.ui_tool_icons.as_str() {
+            "current" => ToolIcons::Current,
+            "classic" => ToolIcons::Classic,
+            _ => ToolIcons::Familiar,
+        }
     }
 
     /// The icon this set shows for the tool-catalogue icon name `name`.
@@ -61,8 +106,45 @@ impl ToolIcons {
         match self {
             ToolIcons::Current => tool_icon(name),
             ToolIcons::Classic => classic_tool_icon(name).unwrap_or_else(|| tool_icon(name)),
+            ToolIcons::Familiar => familiar_tool_icon(name).unwrap_or_else(|| tool_icon(name)),
         }
     }
+}
+
+/// The Familiar set's own icon for the tool-catalogue icon name `name`; `None` where it shows the Current set's.
+fn familiar_tool_icon(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "tool-pen" => "vai-pen",
+        "tool-pen-add" => "vai-pen-add",
+        "tool-pen-delete" => "vai-pen-delete",
+        "tool-curvature" => "vai-curvature",
+        "tool-type" => "vai-type",
+        "tool-type-area" => "vai-type-area",
+        "tool-type-path" => "vai-type-path",
+        "tool-line" => "vai-line",
+        "tool-arc" => "vai-arc",
+        "tool-rect" => "vai-rect",
+        "tool-rounded-rect" => "vai-rounded-rect",
+        "tool-ellipse" => "vai-ellipse",
+        "tool-polygon" => "vai-polygon",
+        "tool-star" => "vai-star",
+        "tool-brush" => "vai-brush",
+        "tool-blob-brush" => "vai-blob-brush",
+        "tool-pencil" => "vai-pencil",
+        "tool-eraser" => "vai-eraser",
+        "tool-scissors" => "vai-scissors",
+        "tool-rotate" => "vai-rotate",
+        "tool-reflect" => "vai-reflect",
+        "tool-scale" => "vai-scale",
+        "tool-shear" => "vai-shear",
+        "tool-width" => "vai-width",
+        "tool-shape-builder" => "vai-shape-builder",
+        "tool-gradient" => "vai-gradient",
+        "tool-eyedropper" => "vai-eyedropper",
+        "tool-hand" => "vai-hand",
+        "tool-zoom" => "vai-zoom",
+        _ => return None,
+    })
 }
 
 /// The icon 0.24 showed for the tool-catalogue icon name `name`, where it differs from [`tool_icon`]'s or the
@@ -264,7 +346,7 @@ mod tests {
     #[test]
     fn every_app_icon_draws_its_outline_at_the_catalog_width() {
         let mut off = Vec::new();
-        for set in [&APP_ICONS, &LUCIDE_APP_ICONS, &CLASSIC_ICONS] {
+        for set in [&APP_ICONS, &LUCIDE_APP_ICONS, &CLASSIC_ICONS, &FAMILIAR_ICONS] {
             let declared = set.stroke_width.unwrap_or_else(|| panic!("{} declares its stroke width", set.name));
             for (name, bytes) in set.icons {
                 let Some(width) = root_stroke_width(&String::from_utf8_lossy(bytes)) else { continue };
@@ -495,9 +577,11 @@ mod tests {
     /// name, and the tools that shared an icon then share it again. Classic is the default; Current keeps this
     /// version's icons; the tools added since 0.24 show the same icon in both sets.
     #[test]
-    fn classic_shows_the_tool_icons_of_0_24_and_is_the_default() {
-        assert_eq!(ToolIcons::default(), ToolIcons::Classic);
-        assert_eq!(ToolIcons::of(&vectorcraft_engine::Prefs::default()), ToolIcons::Classic);
+    fn classic_shows_the_tool_icons_of_0_24_and_familiar_is_the_default() {
+        assert_eq!(ToolIcons::default(), ToolIcons::Familiar);
+        assert_eq!(ToolIcons::of(&vectorcraft_engine::Prefs::default()), ToolIcons::Familiar);
+        let classic = vectorcraft_engine::Prefs { ui_tool_icons: "classic".into(), ..Default::default() };
+        assert_eq!(ToolIcons::of(&classic), ToolIcons::Classic);
         let current = vectorcraft_engine::Prefs { ui_tool_icons: "current".into(), ..Default::default() };
         assert_eq!(ToolIcons::of(&current), ToolIcons::Current);
         let icon = |set: ToolIcons, id: &str| set.tool_icon(vectorcraft_tools::tool_info(id).unwrap_or_else(|| panic!("{id} is a tool")).icon);
@@ -520,6 +604,11 @@ mod tests {
         for id in ["selection", "pen", "circle", "fillArea", "box3d"] {
             assert_eq!(icon(ToolIcons::Classic, id), icon(ToolIcons::Current, id), "{id}");
         }
+        // Familiar draws VectorAI's own icons for the everyday tools and falls back to Current for the rest.
+        assert_eq!(icon(ToolIcons::Familiar, "pen"), "vai-pen");
+        assert_eq!(icon(ToolIcons::Familiar, "rectangle"), "vai-rect");
+        assert_eq!(icon(ToolIcons::Familiar, "selection"), icon(ToolIcons::Current, "selection"));
+        assert_eq!(icon(ToolIcons::Familiar, "spiral"), icon(ToolIcons::Current, "spiral"));
         // The Classic set's own icons are the app's drawings of the same name.
         for (name, svg) in CLASSIC_ICONS.icons {
             let file = name.strip_prefix("classic-").unwrap_or_else(|| panic!("{name}"));

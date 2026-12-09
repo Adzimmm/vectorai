@@ -49,6 +49,12 @@ else
   print -r -- "$BUILD_JSON, \"client\": false, \"app_name\": \"$NAME\", \"port\": 7994, \"engine\": \"vektorkraf-engine\"}" > "$APP/Contents/Resources/adzim/build.json"
 fi
 python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$APP/Contents/Resources/adzim/build.json"
+# What's New (the app bar's button): this branch's own commits, newest first, without the merges of upstream
+git log --first-parent --no-merges -40 --date=short --format='%ad%x09%s' | python3 -c '
+import json, sys
+changes = [dict(zip(("date", "subject"), l.rstrip("\n").split("\t", 1))) for l in sys.stdin if "\t" in l]
+print(json.dumps({"version": sys.argv[1], "commit": sys.argv[2], "built": sys.argv[3], "changes": changes}, ensure_ascii=False))
+' "$VERSION" "$SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$APP/Contents/Resources/adzim/whats-new.json"
 
 # VectorCraft's Info.plist, as VektorKraf. Its document types are imported rather than exported, so VectorCraft.app
 # keeps owning them if it is installed too.

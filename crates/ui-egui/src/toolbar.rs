@@ -125,40 +125,42 @@ pub(crate) fn strips_follow(app: &mut VectorcraftApp, owner: &Owner, shown: bool
     }
 }
 
-/// The Basic toolbar: (category, slots); each slot is a flyout group (first = default).
+/// The Basic toolbar: (category, slots); each slot is a flyout group (first = default). VectorAI lays it out in the
+/// order Illustrator users know: Selection, Direct Selection, the Pen group, Type, the shapes, Paintbrush and Pencil,
+/// Rotate and Scale, Width, Shape Builder, Gradient, Eyedropper, Hand and Zoom, with the fill and stroke at the foot.
 pub const BASIC: &[(&str, &[&[&str]])] = &[
     ("Select", &[&["selection"], &["directSelection", "groupSelection"], &["lasso", "enclosingLasso", "polygonalLasso", "magicWand"]]),
+    ("Pen", &[&["pen", "addAnchor", "deleteAnchor", "anchorPoint", "quickPen", "smartPen"], &["curvature"]]),
+    ("Type", &[&["type", "areaType", "typeOnPath", "verticalType", "verticalAreaType", "verticalTypeOnPath", "touchType"]]),
     (
         "Shapes",
         &[
-            &["rectangle", "roundedRectangle", "star", "lineSegment", "arc", "threePointArc", "spiral", "rectangularGrid", "polarGrid", "flare"],
+            &["lineSegment", "arc", "threePointArc", "spiral", "rectangularGrid", "polarGrid"],
+            &["rectangle", "roundedRectangle", "polygon", "star", "flare"],
             &["ellipse", "circle", "curvatureCircle"],
-            &["polygon"],
-            &["shaper"],
         ],
     ),
     (
         "Draw",
         &[
-            &["pencil", "smooth", "pathEraser", "join"],
-            &["eraser", "scissors", "knife", "trimAtCrossings", "mirrorCut", "lineCut", "rectCut"],
             &["paintbrush", "blobBrush"],
-            &["pen", "addAnchor", "deleteAnchor", "anchorPoint", "quickPen", "smartPen"],
-            &["curvature"],
+            &["shaper", "pencil", "smooth", "pathEraser", "join"],
+            &["eraser", "scissors", "knife", "trimAtCrossings", "mirrorCut", "lineCut", "rectCut"],
         ],
     ),
     (
         "Modify",
         &[
+            &["rotate", "reflect"],
+            &["scale", "shear", "reshape"],
             &["width", "warp", "twirl", "pucker", "bloat", "scallop", "crystallize", "wrinkle"],
-            &["rotate", "reflect", "scale", "shear", "reshape", "freeTransform", "puppetWarp"],
+            &["freeTransform", "puppetWarp"],
             &["shapeBuilder", "livePaintBucket", "fillArea", "livePaintSelection", "blend"],
             &["dimension"],
         ],
     ),
-    ("Type", &[&["areaType", "typeOnPath", "verticalAreaType", "verticalTypeOnPath"], &["type", "verticalType", "touchType"]]),
-    ("Navigate", &[&["zoom"], &["hand", "printTiling"], &["rotateView"]]),
     ("Color", &[&["gradient", "mesh"], &["eyedropper", "measure"]]),
+    ("Navigate", &[&["hand", "rotateView", "printTiling"], &["zoom"]]),
 ];
 
 /// A tool's name with the key that picks it in the window of `ctx`, as its button's tip shows it.
