@@ -1032,18 +1032,25 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     } else {
         p.brain.clone()
     };
-    let usage = p.usage.get(&usage_brain).cloned();
+    // only while that brain is signed in on this computer: signed out, the last account's usage is not shown
+    let signed = p.login_of(&usage_brain) == "in";
+    if !signed {
+        p.usage_open = false;
+    }
+    let usage = if signed { p.usage.get(&usage_brain).cloned() } else { None };
     let usage_name = login_names(&usage_brain).0;
     let frac = usage.as_ref().and_then(Usage::fraction);
     let pct = frac.map_or("–".to_string(), |f| format!("{:.0}%", f * 100.0));
     let pg = ui.painter().layout_no_wrap(pct, font(11.0), frac.map_or(t.text_faint, usage_colour));
-    let ring_w = 16.0 + 4.0 + pg.size().x;
+    let ring_w = if signed { 16.0 + 4.0 + pg.size().x } else { 0.0 };
     let ring_right = if stacked || is_client() { close_r.min.x - 8.0 } else { pill.min.x - 10.0 };
     let ring_r = Rect::from_min_size(pos2(ring_right - ring_w, head.center().y - 9.0), vec2(ring_w, 18.0));
-    ring(ui.painter(), pos2(ring_r.min.x + 8.0, ring_r.center().y), 7.0, frac, t);
-    ui.painter().galley(pos2(ring_r.min.x + 20.0, ring_r.center().y - pg.size().y / 2.0), pg, t.text);
-    let ring_resp = ui.interact(ring_r.expand(3.0), ui.scope_id().with("adzim-usage"), Sense::click());
-    if ring_resp.hovered() {
+    if signed {
+        ring(ui.painter(), pos2(ring_r.min.x + 8.0, ring_r.center().y), 7.0, frac, t);
+        ui.painter().galley(pos2(ring_r.min.x + 20.0, ring_r.center().y - pg.size().y / 2.0), pg, t.text);
+    }
+    let ring_resp = ui.interact(ring_r.expand(3.0), ui.scope_id().with("adzim-usage"), if signed { Sense::click() } else { Sense::hover() });
+    if signed && ring_resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     let usage_opened_now = ring_resp.clicked() && !p.usage_open;
@@ -1055,7 +1062,7 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
         let ago = ((now_secs() - u.updated).max(0.0) / 60.0).round() as u64;
         if ago == 0 { "Updated just now".to_string() } else if ago < 120 { format!("Updated {ago} min ago") } else { format!("Updated {} h ago", ago / 60) }
     };
-    if !p.usage_open {
+    if !p.usage_open && signed {
         ring_resp.on_hover_ui(|ui| {
             ui.label(RichText::new(format!("{usage_name} usage")).font(font(12.5)).strong());
             match &usage {
