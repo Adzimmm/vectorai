@@ -638,7 +638,10 @@ impl Panel {
         let st = |b: &str| self.logins.get(b).map_or("", |l| l.0.as_str()).to_string();
         let waiting = login_brains().iter().find(|b| st(b) == "waiting");
         let out = login_brains().iter().find(|b| matches!(st(b).as_str(), "out" | "error"));
-        self.login_for = waiting.or(out).map_or(String::new(), |b| (*b).to_string());
+        // the owner's app: the brain picked comes first, so its own state shows (not the other brain's)
+        let picked = login_brains().iter().find(|b| **b == self.brain && matches!(st(b).as_str(), "waiting" | "out" | "error"));
+        let first = if is_client() { waiting.or(out) } else { picked.or(waiting).or(out) };
+        self.login_for = first.map_or(String::new(), |b| (*b).to_string());
         let (state, detail, url) = self.logins.get(&self.login_for).cloned().unwrap_or_default();
         (self.login_state, self.login_detail, self.login_url) = (state, detail, url);
     }
@@ -1023,6 +1026,7 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     if let Some(b) = pick_brain {
         p.brain = b.to_string();
         p.save_settings();
+        p.pick_login();
     }
     // the plan's usage, as PremiereAI shows it: a small ring and its %, left of the switch (left of close when stacked
     // or in a client build, where it is the fuller of the two brains)
