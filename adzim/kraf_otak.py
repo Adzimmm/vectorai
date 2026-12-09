@@ -39,8 +39,8 @@ WIN = os.name == "nt"
 CLIENT = os.environ.get("ADZIM_CLIENT") == "1"
 BRAINS = ("claude", "chatgpt")
 DEFAULT_BRAIN = "chatgpt" if CLIENT else "claude"
-# the brains the panel signs in to itself (no terminal): both in a client build, ChatGPT in the owner's app
-LOGIN_BRAINS = ("claude", "chatgpt") if CLIENT else ("chatgpt",)
+# the brains the panel signs in to itself (no terminal, Log in / Sign out in its menu): both, in every build
+LOGIN_BRAINS = ("claude", "chatgpt")
 WORK = DIR / "work"
 OUT = Path.home() / "Adzim" / NAME           # where finished files go
 PORT = os.environ.get("ADZIM_CTL_PORT", "")
