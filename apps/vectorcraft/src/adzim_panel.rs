@@ -948,6 +948,8 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     let mut close = false;
     let width = ui.available_width();
     let full = ui.max_rect();
+    // the editor leaves a file dropped here to the panel (no Place or import window): see `place::over_agent_panel`
+    ui.ctx().data_mut(|d| d.insert_temp(egui::Id::unique("agent-panel-drop-rect"), full));
 
     // ---- header: the mark (its menu), the name and the status, the brain switch, close
     let seg: Vec<(&str, &str, std::sync::Arc<egui::Galley>)> =
@@ -1712,6 +1714,8 @@ pub fn show(ctx: &egui::Context, app: &'static str) {
     if p.open {
         p.ensure_brain();
         window(ctx, p);
+    } else {
+        ctx.data_mut(|d| d.remove::<egui::Rect>(egui::Id::unique("agent-panel-drop-rect")));
     }
     let busy = p.busy || !p.pending.is_empty();
     let t = Tokens::of(&ctx.global_style().visuals);

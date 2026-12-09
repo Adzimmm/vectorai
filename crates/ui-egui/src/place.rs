@@ -993,9 +993,19 @@ impl FilesTarget<OsFiles> for CanvasFiles<'_> {
     }
 }
 
+/// Files dropped on the app's Agent panel (drawn over the interface by the app, which writes its area under
+/// "agent-panel-drop-rect" while it is open) are the panel's to attach: the editor neither places nor opens them.
+fn over_agent_panel(ctx: &egui::Context) -> bool {
+    let Some(rect) = ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("agent-panel-drop-rect"))) else { return false };
+    ctx.input(|i| i.pointer.hover_pos().or(i.pointer.latest_pos())).is_some_and(|p| rect.contains(p))
+}
+
 /// Route the whole canvas drop. Shift embeds its placed artwork.
 // PLAN: `DropOperation` has no Shift, so the held modifiers of the drop's frame are read here.
 pub fn canvas_drop(app: &mut VectorcraftApp, ctx: &egui::Context, dropped: CanvasDrop) {
+    if over_agent_panel(ctx) {
+        return;
+    }
     let shift = ctx.input(|i| i.modifiers.shift);
     os_drop(app, dropped.files, DropSpot::Canvas(dropped.at), shift);
 }
@@ -1103,6 +1113,9 @@ pub(crate) fn window_files(app: &mut VectorcraftApp, ui: &mut egui::Ui) {
     let out = RefCell::new(None);
     WindowFiles { common: Common::new(), out: &out }.id_salt("window-files").show_at(ui, ui.max_rect());
     if let Some(dropped) = out.take() {
+        if over_agent_panel(ui.ctx()) {
+            return;
+        }
         let shift = ui.ctx().input(|i| i.modifiers.shift);
         os_drop(app, dropped.files, DropSpot::Elsewhere, shift);
     }
