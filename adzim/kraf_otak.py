@@ -110,6 +110,67 @@ CHAT = None
 CURRENT = {"proc": None}
 
 
+# ---------------------------------------------------------------- the status board in the menu bar, as Ai.man's
+# Work that runs past 20 s shows in the Mac's menu bar: one job file in ~/.cache/status-board/jobs, in the format Ai.man's
+# Status.app reads (its minutes and the step now), and Status.app is opened (it closes by itself a minute after the last
+# job ended). Nothing when this Mac has no Status.app.
+class Papan:
+    SHORT = 20   # seconds: a quick reply never flashes in the menu bar
+
+    def __init__(self):
+        self.file = Path.home() / ".cache" / "status-board" / "jobs" / f"agent-{NAME.lower()}.json"
+        self.job, self.since, self.lock = None, None, threading.Lock()
+
+    def board(self):
+        for app in (Path.home() / "Applications" / "Status.app", Path.home() / "live-studio" / "app" / "status" / "Status.app"):
+            if app.exists(): return app
+        return None
+
+    def write(self, j):
+        try:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self.file.with_suffix(".json.tmp"); tmp.write_text(json.dumps(j), encoding="utf-8"); os.replace(tmp, self.file)
+        except Exception as e: log(f"status board: {e}")
+
+    def update(self, busy, line):
+        if sys.platform != "darwin": return
+        with self.lock:
+            now = time.time()
+            if busy:
+                if self.since is None: self.since = now
+                if now - self.since < self.SHORT: return
+                if not self.job:
+                    app = self.board()
+                    if not app: return
+                    self.job = {"id": self.file.stem, "tajuk": f"Agent ({NAME})", "mula": self.since}
+                    try: subprocess.Popen(["open", "-g", str(app)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    except Exception as e: log(f"status board: {e}")
+                self.write({**self.job, "tamat": None, "gagal": None, "pct": None, "baki": None,
+                            "nota": (line or "Working…")[:90], "kemaskini": now, "langkah": []})
+            else:
+                self.since = None
+                if self.job:
+                    self.write({**self.job, "tamat": now, "gagal": None, "pct": 100, "baki": 0, "nota": "", "kemaskini": now, "langkah": []})
+                    self.job = None
+
+    def stopped(self):
+        """the brain ends with work on the board: "Stopped", not minutes counting on"""
+        with self.lock:
+            if self.job:
+                now = time.time()
+                self.write({**self.job, "tamat": now, "gagal": "Stopped", "pct": None, "baki": 0, "nota": "", "kemaskini": now, "langkah": []})
+                self.job = None
+
+    def tick(self):
+        while True:
+            time.sleep(2)
+            try: self.update(CHAT.busy, CHAT.status)
+            except Exception: pass
+
+
+PAPAN = Papan()
+
+
 def status(line): CHAT.set(status=line)
 
 
@@ -222,7 +283,7 @@ def prompt_for(msgs, brain, last_brain):
         earlier = [l for l in CHAT.lines if l.get("who") in ("me", "adzim")][-CONTEXT_LINES - len(msgs):-len(msgs) or None]
         if earlier:
             parts.append("(The conversation so far, with the other brain:)\n" +
-                         "\n".join(f"{'Editor' if l['who'] == 'me' else 'Adzim'}: {l['text']}" for l in earlier))
+                         "\n".join(f"{'Editor' if l['who'] == 'me' else 'Agent'}: {l['text']}" for l in earlier))
     files = [f for m in msgs for f in m.get("files") or []]
     if files: parts.append("Attached files (on this computer):\n" + "\n".join(f"- {f}" for f in files))
     parts.append("\n\n".join(m.get("text") or "" for m in msgs))
@@ -503,6 +564,8 @@ def main():
     if guide.is_file():
         for name in ("CLAUDE.md", "AGENTS.md"): (WORK / name).write_text(guide.read_text(encoding="utf-8"), encoding="utf-8")
     CHAT = Chat()
+    threading.Thread(target=PAPAN.tick, daemon=True).start()
+    import atexit; atexit.register(PAPAN.stopped)
     def quit_now(*_):   # launchd ends the brain together with the app: the chat goes with them
         write_json(DIR / "sessions.json", {}); CHAT.lines = []; CHAT.set(busy=False, status="")
         log("the app quit: the chat is cleared"); os._exit(0)

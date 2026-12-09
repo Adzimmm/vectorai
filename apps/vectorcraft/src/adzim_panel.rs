@@ -204,7 +204,7 @@ fn login_names(brain: &str) -> (&'static str, &'static str) {
 
 /// The assistant's name on screen: "Bots" in a client build, "Adzim" in the owner's own app.
 fn bot_name() -> &'static str {
-    if is_client() { "Bots" } else { "Adzim" }
+    if is_client() { "Bots" } else { "Agent" }
 }
 
 /// "1.10" > "1.9": dotted numbers compared part by part.
@@ -482,7 +482,7 @@ impl Panel {
         }
         self.started = Some(Instant::now());
         let Some(script) = brain_script() else {
-            self.note = format!("{}'s Adzim brain is missing (Resources/adzim/kraf_otak.py)", display(self.app));
+            self.note = format!("{}'s Agent brain is missing (Resources/adzim/kraf_otak.py)", display(self.app));
             return;
         };
         let log = std::fs::File::create(self.dir.join("otak.log")).ok();
@@ -506,7 +506,7 @@ impl Panel {
                 self.child = Some(c);
                 self.note.clear();
             }
-            Err(e) => self.note = format!("Could not start Adzim's brain: {e}"),
+            Err(e) => self.note = format!("Could not start the Agent's brain: {e}"),
         }
     }
 
@@ -697,7 +697,7 @@ impl Panel {
             let out = {
                 // Windows' own Open dialog, through PowerShell (no extra crate)
                 let ps = format!(
-                    "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; $d.Title = 'References for Adzim ({})'; if ($d.ShowDialog() -eq 'OK') {{ [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.FileNames }}",
+                    "Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Multiselect = $true; $d.Title = 'References for Agent ({})'; if ($d.ShowDialog() -eq 'OK') {{ [Console]::OutputEncoding = [Text.Encoding]::UTF8; $d.FileNames }}",
                     app.replace('\'', "''")
                 );
                 no_window(std::process::Command::new("powershell.exe").args(["-NoProfile", "-STA", "-Command", &ps])).output()
@@ -705,7 +705,7 @@ impl Panel {
             #[cfg(not(windows))]
             let out = {
                 let script = format!(
-                    "set fs to choose file with prompt \"References for Adzim ({app})\" with multiple selections allowed\nset out to \"\"\nrepeat with f in fs\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out"
+                    "set fs to choose file with prompt \"References for Agent ({app})\" with multiple selections allowed\nset out to \"\"\nrepeat with f in fs\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out"
                 );
                 std::process::Command::new("/usr/bin/osascript").arg("-e").arg(script).output()
             };
@@ -1007,7 +1007,7 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     let mut pick_brain = None;
     for (id, label, g) in seg {
         let r = Rect::from_min_size(pos2(x, pill.min.y + 2.0), vec2(g.size().x + 20.0, 22.0));
-        let resp = ui.interact(r, ui.id().with(("adzim-brain", id)), Sense::click()).on_hover_text(format!("Adzim's brain: {label}"));
+        let resp = ui.interact(r, ui.id().with(("adzim-brain", id)), Sense::click()).on_hover_text(format!("Agent's brain: {label}"));
         let on = p.brain == id;
         if on {
             ui.painter().rect_filled(r, 11.0, t.accent);
@@ -1366,7 +1366,7 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
                         avatar(ui.painter(), r.center(), 28.0, t);
                         ui.add_space(10.0);
                     }
-                    ui.label(RichText::new("Hi, I'm Adzim").font(font(16.0)).strong().color(t.text));
+                    ui.label(RichText::new("Hi, I'm Agent").font(font(16.0)).strong().color(t.text));
                     ui.add_space(2.0);
                     ui.label(
                         RichText::new(format!("Tell me what to do with this {},\nor attach files as references.", what(p.app)))
@@ -1461,7 +1461,7 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
                                 .text_color(t.text)
                                 .desired_rows(lines)
                                 .desired_width(edit_w)
-                                .hint_text("Message Adzim…  (Shift+Enter for a new line)"),
+                                .hint_text("Message Agent…  (Shift+Enter for a new line)"),
                         )
                     })
                     .inner
@@ -1503,7 +1503,7 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
                     }
                 })
                 .response
-                .on_hover_text(format!("{} model for Adzim", p.brain_label()));
+                .on_hover_text(format!("{} model for Agent", p.brain_label()));
             if let Some(m) = pick_model {
                 p.model.insert(p.brain.clone(), m);
                 // an effort the new model lacks goes back to its default
@@ -1605,7 +1605,7 @@ fn login_screen(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) {
             RichText::new(if is_client() {
                 format!("{} uses two AI brains: Claude for design work, ChatGPT for the rest.\nSign in to {name} once on this computer: it opens in your browser.", bot_name())
             } else {
-                format!("Adzim works with your own {name} account.\nSign in once on this computer: it opens in your browser.")
+                format!("Agent works with your own {name} account.\nSign in once on this computer: it opens in your browser.")
             })
                 .font(font(12.0))
                 .color(t.text_dim),
@@ -1662,7 +1662,7 @@ fn window(ctx: &egui::Context, p: &mut Panel) {
     // above the robot button
     let screen = ctx.content_rect();
     let size = vec2(380.0_f32.min(screen.width() - 32.0), 580.0_f32.min(screen.height() - 120.0).max(300.0));
-    egui::Window::new("Adzim")
+    egui::Window::new("Agent")
         .id(egui::Id::unique("adzim_panel"))
         .title_bar(false)
         .frame(frame)
@@ -1714,7 +1714,7 @@ pub fn show(ctx: &egui::Context, app: &'static str) {
             if busy {
                 ui.painter().circle_filled(rect.right_top() + vec2(-4.0, 4.0), 4.5, Color32::from_rgb(0xff, 0xb0, 0x20));
             }
-            if resp.on_hover_text(format!("Adzim ({SHORTCUT})")).clicked() {
+            if resp.on_hover_text(format!("Agent ({SHORTCUT})")).clicked() {
                 p.open = !p.open;
             }
         });
