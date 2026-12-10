@@ -8700,7 +8700,7 @@ dependencies = [
  "vectorcraft-js",
  "vectorcraft-plugins",
  "wasmi",
- "wasmparser 0.228.0",
+ "wasmparser 0.263.0",
  "wat",
  "web-time",
 ]
