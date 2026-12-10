@@ -22,7 +22,7 @@ cp target/release/vectorcraft "$APP/Contents/MacOS/vektorkraf-engine"
 cp adzim/app-launcher.zsh "$APP/Contents/MacOS/$NAME"
 chmod 755 "$APP/Contents/MacOS/$NAME"
 cp target/release/vectorcraft-cli "$APP/Contents/MacOS/vectorcraft-cli"
-cp adzim/{kraf_otak.py,VEKTORKRAF.md} "$APP/Contents/Resources/adzim/"
+cp ../adzim-agent/brain/{kraf_otak.py,agent_jobs.py} adzim/VEKTORKRAF.md "$APP/Contents/Resources/adzim/"   # the brain is shared (adzim-agent, beside this repo)
 # CFBundleIconFile is the name
 cp adzim/brand/VectorAI.icns "$APP/Contents/Resources/$NAME.icns"
 cp NOTICE LICENSE-MIT LICENSE-APACHE "$APP/Contents/Resources/"

@@ -28,7 +28,7 @@
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
 /// Adzim, the AI panel (AdzimKraf fork-only).
-mod adzim_panel;
+use adzim_agent as adzim_panel;
 mod agent_settings;
 mod automation_args;
 #[cfg(test)]
