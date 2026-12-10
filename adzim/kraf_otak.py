@@ -32,6 +32,10 @@ APPS = {
                    "token": "VECTORCRAFT_CONTROL_TOKEN", "args": lambda p: ["mcp", "--connect", f"127.0.0.1:{p}"]},
     "SuaraKraf": {"name": "AudioAI", "key": "soundcraft", "cli": "soundcraft-cli", "what": "session", "token": "",
                   "args": lambda p: ["mcp", "--connect", str(p)]},
+    # EffectCraft's plain `mcp` finds the open window by the connection file in the app's settings folder
+    # (EFFECTCRAFT_CONFIG_DIR from the launcher); ADZIM_DIR tells it the Agent panel lets it in
+    "EffectAI": {"name": "EffectAI", "key": "effectcraft", "cli": "effectcraft-cli", "what": "composition", "token": "",
+                 "args": lambda p: ["mcp"], "pass": ("EFFECTCRAFT_CONFIG_DIR", "ADZIM_DIR")},
 }
 _raw = os.environ.get("ADZIM_APP", "FotoKraf")
 APP = next((k for k, v in APPS.items() if _raw in (k, v["name"])), _raw)   # the internal name
@@ -665,12 +669,22 @@ def parent_alive():
     except OSError: return False
 
 
+def files_note():
+    """the guide's part on files: the editor gave both brains full access to this computer"""
+    drives = [f"{d}:" for d in "ABCDEFGHIJKLMNOPQRSTUVWXYZ" if WIN and os.path.isdir(f"{d}:\\")] or ["/"]
+    return ("\n\n## Files on this computer\n"
+            f"You have full access to every file on this computer ({', '.join(drives)}): when the editor asks, find, read, "
+            f"copy, move or write any file or folder there with your own tools (reading files, the shell). If {NAME}'s app "
+            f"refuses a path, copy the file into {OUT} first and use that copy. Ask before deleting or overwriting anything "
+            "the editor did not name.\n")
+
+
 def main():
     global CHAT
     for d in (DIR / "inbox", WORK, OUT): d.mkdir(parents=True, exist_ok=True)
     guide = HERE / f"{APP.upper()}.md"
-    if guide.is_file():
-        for name in ("CLAUDE.md", "AGENTS.md"): (WORK / name).write_text(guide.read_text(encoding="utf-8"), encoding="utf-8")
+    text = (guide.read_text(encoding="utf-8") if guide.is_file() else "") + files_note()
+    for name in ("CLAUDE.md", "AGENTS.md"): (WORK / name).write_text(text, encoding="utf-8")
     CHAT = Chat()
     threading.Thread(target=PAPAN.tick, daemon=True).start()
     import atexit; atexit.register(PAPAN.stopped)

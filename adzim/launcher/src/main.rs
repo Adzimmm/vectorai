@@ -118,7 +118,13 @@ fn main() {
     let tools = here.join("tools");
     let path = std::env::join_paths(std::iter::once(tools.clone()).chain(std::env::var_os("PATH").iter().flat_map(std::env::split_paths)))
         .unwrap_or_default();
+    // what Agent's requests may read and write: every drive on this computer (the editor gave it full access); the home
+    // below stays the root when no drive is found
+    let drives: Vec<String> = (b'A'..=b'Z').map(|d| format!("{}:\\", d as char)).filter(|d| Path::new(d).is_dir()).collect();
     let mut app_cmd = Command::new(&engine);
+    for d in &drives {
+        app_cmd.arg(format!("--automation-read-root={d}")).arg(format!("--automation-write-root={d}"));
+    }
     app_cmd
         .args(std::env::args_os().skip(1))
         .env("PATH", &path)
@@ -130,7 +136,7 @@ fn main() {
         .env("VECTORCRAFT_CONFIG_DIR", &data)
         .env("VECTORCRAFT_CONTROL_PORT", port.to_string())
         .env("VECTORCRAFT_CONTROL_TOKEN", token())
-        // what Adzim's requests may read and write: the editor's home (the person at the keyboard is never confined)
+        // with no drive found above, the editor's home (the person at the keyboard is never confined)
         .env("VECTORCRAFT_AUTOMATION_READ_ROOT", &home)
         .env("VECTORCRAFT_AUTOMATION_WRITE_ROOT", &home)
         .stdin(Stdio::null())
