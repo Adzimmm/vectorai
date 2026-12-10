@@ -15,10 +15,6 @@
 //! - `stop`, `clear`    present once: stop the answer being made / start a new conversation
 //!
 //! The robot button at the bottom right, or ⌘⇧A, opens and closes it.
-//!
-//! AiClient (`"client": true` in the build's `adzim/build.json`, the build given to clients, mostly on Windows): Claude
-//! only (each client signs in to their own Claude account from the panel), its own data folder (`ADZIM_DIR` from its launcher), and new versions announced from the public release
-//! repo's `latest.json` with a Download button.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -26,8 +22,8 @@ use std::sync::Mutex;
 use std::time::{Instant, SystemTime};
 
 use egui::{
-    Align, Align2, Color32, CornerRadius, FontId, Key, KeyboardShortcut, Layout, Margin, Modifiers, Pos2, Rect, RichText, Sense,
-    Stroke, StrokeKind, pos2, vec2,
+    Align, Align2, Color32, CornerRadius, FontId, Key, KeyboardShortcut, Layout, Margin, Modifiers, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
+    pos2, vec2,
 };
 use serde_json::{Value, json};
 
@@ -114,15 +110,6 @@ struct Panel {
     menu_open: bool,
     composer_h: f32,
     input_focused: bool,
-    /// A client build's update check: the answer on its way, the newer release found, and when it was asked.
-    release_rx: Option<std::sync::mpsc::Receiver<Option<Release>>>,
-    release: Option<Release>,
-    release_checked: Option<Instant>,
-    release_dismissed: bool,
-    /// Update now: the installer being downloaded, then run once the app has closed.
-    install: Option<InstallState>,
-    /// The app was asked to close for the update (once).
-    closing: bool,
     /// Each brain's login on this computer, from the brain's `login.json` {brain: {"state", "detail", "url"}}: "in",
     /// "out", "waiting", "error" ("" = not known yet), what it says, and the sign-in page while waiting.
     logins: BTreeMap<String, (String, String, String)>,
@@ -140,26 +127,11 @@ struct Panel {
     usage_refreshing: bool,
 }
 
-/// A newer client release from `latest.json`: {"version", "url", "notes", "installer", "sha256", "size"}.
-#[derive(Clone)]
-struct Release {
-    version: String,
-    url: String,
-    notes: String,
-    /// The installer itself (Update now), its SHA-256 and size in bytes.
-    installer: String,
-    sha256: String,
-    size: u64,
-}
-
-/// This build's `adzim/build.json` (make_app.sh, or build-client-part.ps1 on Windows).
+/// This build's `adzim/build.json` (make_app.sh, or adzim/build-windows.ps1 in filmcraft-adzim on Windows).
 #[derive(Clone, Default)]
 struct Build {
     version: String,
-    pai_version: String,
-    client: bool,
     app_name: String,
-    update_url: String,
 }
 
 /// A file of this build's Adzim folder: `<app>\adzim\<name>` beside the exe (Windows), or the Mac bundle's
@@ -177,17 +149,12 @@ fn read_build() -> Option<Build> {
     B.get_or_init(|| {
         let v = read_json(&resource("build.json")?)?;
         let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-        Some(Build { version: s("version"), pai_version: s("pai_version"), client: v["client"].as_bool().unwrap_or(false), app_name: s("app_name"), update_url: s("update_url") })
+        Some(Build { version: s("version"), app_name: s("app_name") })
     })
     .clone()
 }
 
-/// An AiClient build (for clients: both brains, picked for each message; updates are downloads).
-fn is_client() -> bool {
-    read_build().is_some_and(|b| b.client)
-}
-
-/// The brains this build offers (a client build picks one for each message: no switch).
+/// The brains this build offers.
 fn brains() -> &'static [(&'static str, &'static str)] {
     &BRAINS
 }
@@ -202,15 +169,9 @@ fn login_names(brain: &str) -> (&'static str, &'static str) {
     if brain == "claude" { ("Claude", "Anthropic") } else { ("ChatGPT", "OpenAI") }
 }
 
-/// The assistant's name on screen: "Bots" in a client build, "Adzim" in the owner's own app.
+/// The assistant's name on screen.
 fn bot_name() -> &'static str {
-    if is_client() { "Bots" } else { "Agent" }
-}
-
-/// "1.10" > "1.9": dotted numbers compared part by part.
-fn newer_version(a: &str, b: &str) -> bool {
-    let parts = |v: &str| v.split('.').map(|p| p.trim().parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
-    parts(a) > parts(b)
+    "Agent"
 }
 
 /// Hides the console window of a program started from the app (Windows).
@@ -223,29 +184,6 @@ fn no_window(c: &mut std::process::Command) -> &mut std::process::Command {
     c
 }
 
-/// A client build: the release repo's latest.json (through curl, which Windows 10+ and macOS both have), newer than
-/// this build?
-fn check_release(b: &Build) -> Option<Release> {
-    if b.update_url.is_empty() {
-        return None;
-    }
-    let mut c = std::process::Command::new("curl");
-    c.args(["-fsSL", "--max-time", "15", &b.update_url]).stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    let out = no_window(&mut c).output().ok().filter(|o| o.status.success())?;
-    let v: Value = serde_json::from_slice(&out.stdout).ok()?;
-    let version = v["version"].as_str()?.to_string();
-    let mine = if b.pai_version.is_empty() { &b.version } else { &b.pai_version };
-    let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
-    newer_version(&version, mine).then(|| Release {
-        version,
-        url: s("url"),
-        notes: s("notes"),
-        installer: s("installer"),
-        sha256: s("sha256"),
-        size: v["size"].as_u64().unwrap_or(0),
-    })
-}
-
 /// Opens a web page in the default browser.
 fn open_url(url: &str) {
     #[cfg(windows)]
@@ -255,16 +193,13 @@ fn open_url(url: &str) {
     let _ = c.arg(url).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
 }
 
-/// The app's name as the editor sees it: the client build's own ("VectorAI (Client)"), or the display name.
+/// The app's name as the editor sees it: the build's own, or the display name.
 fn app_title(app: &str) -> String {
     read_build().map(|b| b.app_name).filter(|n| !n.is_empty()).unwrap_or_else(|| display(app).to_string())
 }
 
 /// The panel's shortcut as this platform writes it.
 const SHORTCUT: &str = if cfg!(target_os = "macos") { "⌘⇧A" } else { "Ctrl+Shift+A" };
-
-/// How often a client build asks for a newer release.
-const RELEASE_EVERY_SECS: u64 = 6 * 3600;
 
 static PANEL: Mutex<Option<Panel>> = Mutex::new(None);
 
@@ -299,7 +234,7 @@ fn suggestions(app: &str) -> &'static [&'static str] {
 }
 
 fn data_dir(app: &str) -> PathBuf {
-    // the launcher's choice wins (a client build keeps its data in a folder of its own)
+    // the launcher's choice wins
     if let Some(d) = std::env::var_os("ADZIM_DIR").map(PathBuf::from).filter(|d| d.is_absolute()) {
         return d;
     }
@@ -417,12 +352,6 @@ impl Panel {
             menu_open: false,
             composer_h: 0.0,
             input_focused: false,
-            release_rx: None,
-            release: None,
-            release_checked: None,
-            release_dismissed: false,
-            install: None,
-            closing: false,
             logins: BTreeMap::new(),
             login_for: String::new(),
             login_state: String::new(),
@@ -488,9 +417,6 @@ impl Panel {
         let log = std::fs::File::create(self.dir.join("otak.log")).ok();
         let mut cmd = brain_command(&script);
         cmd.env("ADZIM_DIR", &self.dir).env("ADZIM_APP", self.app).env("ADZIM_PPID", std::process::id().to_string());
-        if is_client() {
-            cmd.env("ADZIM_CLIENT", "1");
-        }
         cmd.stdin(std::process::Stdio::null());
         no_window(&mut cmd);
         if let Some(log) = log {
@@ -536,7 +462,10 @@ impl Panel {
                                     Some(ModelOpt {
                                         id: m["id"].as_str()?.to_string(),
                                         label: m["label"].as_str().unwrap_or(m["id"].as_str()?).to_string(),
-                                        efforts: m["efforts"].as_array().map(|e| e.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+                                        efforts: m["efforts"]
+                                            .as_array()
+                                            .map(|e| e.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+                                            .unwrap_or_default(),
                                     })
                                 })
                                 .collect()
@@ -584,12 +513,17 @@ impl Panel {
         }
         let Some(v) = read_json(&path) else { return };
         self.state_mtime = mtime;
-        let strings = |v: &Value| -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default() };
+        let strings =
+            |v: &Value| -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()).unwrap_or_default() };
         self.lines = v["lines"]
             .as_array()
             .map(|a| {
                 a.iter()
-                    .map(|l| Line { who: l["who"].as_str().unwrap_or("adzim").into(), text: l["text"].as_str().unwrap_or("").into(), files: strings(&l["files"]) })
+                    .map(|l| Line {
+                        who: l["who"].as_str().unwrap_or("adzim").into(),
+                        text: l["text"].as_str().unwrap_or("").into(),
+                        files: strings(&l["files"]),
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -640,16 +574,16 @@ impl Panel {
         let out = login_brains().iter().find(|b| matches!(st(b).as_str(), "out" | "error"));
         // the owner's app: the brain picked comes first, so its own state shows (not the other brain's)
         let picked = login_brains().iter().find(|b| **b == self.brain && matches!(st(b).as_str(), "waiting" | "out" | "error"));
-        let first = if is_client() { waiting.or(out) } else { picked.or(waiting).or(out) };
+        let first = picked.or(waiting).or(out);
         self.login_for = first.map_or(String::new(), |b| (*b).to_string());
         let (state, detail, url) = self.logins.get(&self.login_for).cloned().unwrap_or_default();
         (self.login_state, self.login_detail, self.login_url) = (state, detail, url);
     }
 
     /// A brain the panel signs in to is not signed in on this computer: the panel shows its login screen (the owner's
-    /// app: only for the brain picked; a client build needs both).
+    /// app: only for the brain picked).
     fn needs_login(&self) -> bool {
-        !self.login_for.is_empty() && (is_client() || self.brain == self.login_for)
+        !self.login_for.is_empty() && self.brain == self.login_for
     }
 
     /// A brain's sign-in state ("in", "out", "waiting", "error", "" = not known yet).
@@ -664,28 +598,6 @@ impl Panel {
         self.flag_for("login", brain);
         self.logins.insert(brain.to_string(), ("waiting".into(), "Opening the sign-in page in your browser…".into(), String::new()));
         self.pick_login();
-    }
-
-    /// A client build: asks the release repo for a newer version (at start, then every few hours), in the background.
-    fn release_tick(&mut self) {
-        if let Some(rx) = &self.release_rx {
-            if let Ok(r) = rx.try_recv() {
-                self.release_rx = None;
-                if r.is_some() {
-                    self.release = r;
-                }
-            }
-            return;
-        }
-        let Some(b) = read_build().filter(|b| b.client && !b.update_url.is_empty()) else { return };
-        if self.release_checked.is_some_and(|t| t.elapsed().as_secs() < RELEASE_EVERY_SECS) {
-            return;
-        }
-        self.release_checked = Some(Instant::now());
-        let (tx, rx) = std::sync::mpsc::channel();
-        if std::thread::Builder::new().name("adzim-release-check".into()).spawn(move || drop(tx.send(check_release(&b)))).is_ok() {
-            self.release_rx = Some(rx);
-        }
     }
 
     fn pick_files(&mut self) {
@@ -780,17 +692,35 @@ fn now_secs() -> f64 {
 fn until(at: f64) -> String {
     let s = (at - now_secs()).max(0.0) as u64;
     let (d, h, m) = (s / 86_400, (s % 86_400) / 3600, (s % 3600) / 60);
-    if d > 0 { format!("in {d} d {h} h") } else if h > 0 { format!("in {h} h {m} min") } else { format!("in {m} min") }
+    if d > 0 {
+        format!("in {d} d {h} h")
+    } else if h > 0 {
+        format!("in {h} h {m} min")
+    } else {
+        format!("in {m} min")
+    }
 }
 
 /// 31k, 1.2M tokens.
 fn tokens(n: u64) -> String {
-    if n >= 1_000_000 { format!("{:.1}M", n as f64 / 1e6) } else if n >= 1000 { format!("{}k", n / 1000) } else { n.to_string() }
+    if n >= 1_000_000 {
+        format!("{:.1}M", n as f64 / 1e6)
+    } else if n >= 1000 {
+        format!("{}k", n / 1000)
+    } else {
+        n.to_string()
+    }
 }
 
 /// The usage ring's colour: calm, then a warning, then red as the limit nears.
 fn usage_colour(f: f32) -> Color32 {
-    if f >= 0.85 { Color32::from_rgb(0xff, 0x4d, 0x5e) } else if f >= 0.6 { Color32::from_rgb(0xff, 0xb3, 0x40) } else { Color32::from_rgb(0x3f, 0xd0, 0x8a) }
+    if f >= 0.85 {
+        Color32::from_rgb(0xff, 0x4d, 0x5e)
+    } else if f >= 0.6 {
+        Color32::from_rgb(0xff, 0xb3, 0x40)
+    } else {
+        Color32::from_rgb(0x3f, 0xd0, 0x8a)
+    }
 }
 
 /// The small ring: a track and the used part drawn clockwise from the top.
@@ -869,7 +799,13 @@ fn round_button(ui: &mut egui::Ui, size: f32, glyph: Glyph, fill: Option<Color32
     let p = ui.painter();
     let c = r.center();
     let bg = match fill {
-        Some(f) if enabled => if resp.hovered() { t.accent_hover } else { f },
+        Some(f) if enabled => {
+            if resp.hovered() {
+                t.accent_hover
+            } else {
+                f
+            }
+        }
         Some(_) => t.well,
         None if resp.hovered() && enabled => t.hover,
         None => Color32::TRANSPARENT,
@@ -912,7 +848,13 @@ fn bubble(ui: &mut egui::Ui, t: &Tokens, who: &str, text: &str, files: &[String]
             ui.add_space(4.0);
         }
         let note = who == "note";
-        let fill = if me { t.accent.gamma_multiply(0.32) } else if note { Color32::TRANSPARENT } else { t.well };
+        let fill = if me {
+            t.accent.gamma_multiply(0.32)
+        } else if note {
+            Color32::TRANSPARENT
+        } else {
+            t.well
+        };
         let radius = if me { CornerRadius { nw: 14, ne: 4, sw: 14, se: 14 } } else { CornerRadius { nw: 4, ne: 14, sw: 14, se: 14 } };
         let colour = if note { t.text_dim } else { t.text };
         // the bubble as wide as its text (wrapped at bubble_w), never the whole row
@@ -953,15 +895,17 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
 
     // ---- header: the mark (its menu), the name and the status, the brain switch, close
     let seg: Vec<(&str, &str, std::sync::Arc<egui::Galley>)> =
-        brains().iter().filter(|_| !is_client()).map(|(id, l)| (*id, *l, ui.painter().layout_no_wrap((*l).to_string(), font(11.5), Color32::WHITE))).collect();
+        brains().iter().map(|(id, l)| (*id, *l, ui.painter().layout_no_wrap((*l).to_string(), font(11.5), Color32::WHITE))).collect();
     let seg_w: f32 = seg.iter().map(|(_, _, g)| g.size().x + 20.0).sum();
     let close_w = 26.0;
-    let stacked = !is_client() && width < seg_w + close_w + 170.0;
+    let stacked = width < seg_w + close_w + 170.0;
     let (block, _) = ui.allocate_exact_size(vec2(width, if stacked { 76.0 } else { 44.0 }), Sense::hover());
     let head = Rect::from_min_size(block.min, vec2(width, 44.0));
     let mark_c = pos2(head.min.x + 17.0, head.center().y);
     avatar(ui.painter(), mark_c, 17.0, t);
-    let mark_resp = ui.interact(Rect::from_center_size(mark_c, vec2(40.0, 40.0)), ui.id().with("adzim-menu"), Sense::click()).on_hover_text(format!("{} menu", bot_name()));
+    let mark_resp = ui
+        .interact(Rect::from_center_size(mark_c, vec2(40.0, 40.0)), ui.id().with("adzim-menu"), Sense::click())
+        .on_hover_text(format!("{} menu", bot_name()));
     if mark_resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
@@ -994,9 +938,9 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     } else if working {
         (t.accent_hover, if p.status.is_empty() { "Working…".to_string() } else { p.status.clone() })
     } else if running {
-        (Color32::from_rgb(0x3f, 0xd0, 0x8a), format!("{} · Ready", if is_client() { "Auto" } else { p.brain_label() }))
+        (Color32::from_rgb(0x3f, 0xd0, 0x8a), format!("{} · Ready", p.brain_label()))
     } else {
-        (t.text_faint, format!("{} · starts with your first message", if is_client() { "Auto" } else { p.brain_label() }))
+        (t.text_faint, format!("{} · starts with your first message", p.brain_label()))
     };
     // the brain switch: one pill, the picked half filled; left of close, or under the name when stacked
     let pill = if stacked {
@@ -1004,10 +948,8 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     } else {
         Rect::from_min_size(pos2(close_r.min.x - 8.0 - seg_w - 4.0, head.center().y - 13.0), vec2(seg_w + 4.0, 26.0))
     };
-    if !is_client() {
-        ui.painter().rect_filled(pill, 13.0, t.well);
-        ui.painter().rect_stroke(pill, 13.0, Stroke::new(1.0, t.border), StrokeKind::Inside);
-    }
+    ui.painter().rect_filled(pill, 13.0, t.well);
+    ui.painter().rect_stroke(pill, 13.0, Stroke::new(1.0, t.border), StrokeKind::Inside);
     let mut x = pill.min.x + 2.0;
     let mut pick_brain = None;
     for (id, label, g) in seg {
@@ -1030,14 +972,8 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
         p.save_settings();
         p.pick_login();
     }
-    // the plan's usage, as PremiereAI shows it: a small ring and its %, left of the switch (left of close when stacked
-    // or in a client build, where it is the fuller of the two brains)
-    let usage_brain = if is_client() {
-        let f = |b: &str| p.usage.get(b).and_then(Usage::fraction).unwrap_or(-1.0);
-        if f("chatgpt") > f("claude") { "chatgpt".to_string() } else { "claude".to_string() }
-    } else {
-        p.brain.clone()
-    };
+    // the plan's usage, as PremiereAI shows it: a small ring and its %, left of the switch (left of close when stacked)
+    let usage_brain = p.brain.clone();
     // only while that brain is signed in on this computer: signed out, the last account's usage is not shown
     let signed = p.login_of(&usage_brain) == "in";
     if !signed {
@@ -1049,7 +985,7 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     let pct = frac.map_or("–".to_string(), |f| format!("{:.0}%", f * 100.0));
     let pg = ui.painter().layout_no_wrap(pct, font(11.0), frac.map_or(t.text_faint, usage_colour));
     let ring_w = if signed { 16.0 + 4.0 + pg.size().x } else { 0.0 };
-    let ring_right = if stacked || is_client() { close_r.min.x - 8.0 } else { pill.min.x - 10.0 };
+    let ring_right = if stacked { close_r.min.x - 8.0 } else { pill.min.x - 10.0 };
     let ring_r = Rect::from_min_size(pos2(ring_right - ring_w, head.center().y - 9.0), vec2(ring_w, 18.0));
     if signed {
         ring(ui.painter(), pos2(ring_r.min.x + 8.0, ring_r.center().y), 7.0, frac, t);
@@ -1066,7 +1002,13 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     }
     let updated = |u: &Usage| {
         let ago = ((now_secs() - u.updated).max(0.0) / 60.0).round() as u64;
-        if ago == 0 { "Updated just now".to_string() } else if ago < 120 { format!("Updated {ago} min ago") } else { format!("Updated {} h ago", ago / 60) }
+        if ago == 0 {
+            "Updated just now".to_string()
+        } else if ago < 120 {
+            format!("Updated {ago} min ago")
+        } else {
+            format!("Updated {} h ago", ago / 60)
+        }
     };
     if !p.usage_open && signed {
         ring_resp.on_hover_ui(|ui| {
@@ -1124,7 +1066,11 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
                     };
                     match &usage {
                         None => {
-                            ui.label(RichText::new(format!("Shows after the first message with {usage_name}, or press Refresh.")).font(font(12.0)).color(t.text_dim));
+                            ui.label(
+                                RichText::new(format!("Shows after the first message with {usage_name}, or press Refresh."))
+                                    .font(font(12.0))
+                                    .color(t.text_dim),
+                            );
                             ui.add_space(6.0);
                         }
                         Some(u) => {
@@ -1142,8 +1088,15 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
                         let waiting = p.usage_refreshing || p.busy;
-                        let b = ui.add_enabled(!waiting, egui::Button::new(RichText::new(if waiting { "Refreshing…" } else { "Refresh" }).font(font(12.0))).corner_radius(8.0));
-                        let tip = if usage_brain == "claude" { "Asks Claude for its current limits (one tiny request)" } else { "Reads ChatGPT's current limits (no request)" };
+                        let b = ui.add_enabled(
+                            !waiting,
+                            egui::Button::new(RichText::new(if waiting { "Refreshing…" } else { "Refresh" }).font(font(12.0))).corner_radius(8.0),
+                        );
+                        let tip = if usage_brain == "claude" {
+                            "Asks Claude for its current limits (one tiny request)"
+                        } else {
+                            "Reads ChatGPT's current limits (no request)"
+                        };
                         if b.on_hover_text(tip).clicked() {
                             p.ensure_brain();
                             p.flag_for("usage_refresh", &usage_brain);
@@ -1182,7 +1135,9 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
                     ui.set_width(230.0);
                     ui.label(RichText::new(bot_name()).font(font(13.0)).strong().color(t.text));
                     ui.add_space(6.0);
-                    let b = egui::Button::new(RichText::new("New conversation").font(font(12.0))).corner_radius(8.0).min_size(vec2(ui.available_width(), 26.0));
+                    let b = egui::Button::new(RichText::new("New conversation").font(font(12.0)))
+                        .corner_radius(8.0)
+                        .min_size(vec2(ui.available_width(), 26.0));
                     if ui.add_enabled(!p.busy, b).on_hover_text("Clear this chat and start fresh").clicked() {
                         new_chat = true;
                     }
@@ -1191,21 +1146,9 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
                     ui.add_space(4.0);
                     {
                         // each brain on its own row: its sign-in on this computer, Log in or Sign out
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("AI brains").font(font(12.5)).color(t.text));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if is_client() {
-                                    ui.label(RichText::new("Automatic").font(font(11.0)).color(t.text_dim))
-                                        .on_hover_text(format!("{} picks the brain for each message", bot_name()));
-                                }
-                            });
-                        });
+                        ui.label(RichText::new("AI brains").font(font(12.5)).color(t.text));
                         ui.add_space(4.0);
-                        let rows = if is_client() {
-                            [("claude", "Design work", "Opus 5.5 · medium effort"), ("chatgpt", "Everything else", "newest Sol model · default effort")]
-                        } else {
-                            [("claude", "Claude Code", "Your own Claude account"), ("chatgpt", "Codex", "Your own ChatGPT account")]
-                        };
+                        let rows = [("claude", "Claude Code", "Your own Claude account"), ("chatgpt", "Codex", "Your own ChatGPT account")];
                         for (brain, what, how) in rows {
                             let st = p.login_of(brain).to_string();
                             let name = login_names(brain).0;
@@ -1260,19 +1203,14 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
                             .color(t.text_dim),
                     );
                     if let Some(b) = read_build() {
-                        let ver = if b.pai_version.is_empty() { b.version.clone() } else { b.pai_version.clone() };
-                        let state = match &p.release {
-                            Some(r) => format!(" · {} available", r.version),
-                            None if b.client => " · up to date".to_string(),
-                            None => String::new(),
-                        };
                         ui.add_space(4.0);
-                        ui.label(RichText::new(format!("{} {ver}{state}", app_title(p.app))).font(font(11.0)).color(t.text_faint));
+                        ui.label(RichText::new(format!("{} {}", app_title(p.app), b.version)).font(font(11.0)).color(t.text_faint));
                     }
                 });
             });
         let at = ui.input(|i| if i.pointer.any_click() { i.pointer.interact_pos() } else { None });
-        let outside = !menu_opened_now && at.is_some_and(|q| !area.response.rect.contains(q) && !Rect::from_center_size(mark_c, vec2(40.0, 40.0)).contains(q));
+        let outside =
+            !menu_opened_now && at.is_some_and(|q| !area.response.rect.contains(q) && !Rect::from_center_size(mark_c, vec2(40.0, 40.0)).contains(q));
         if new_chat {
             p.flag("clear");
             p.pending.clear();
@@ -1287,63 +1225,6 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     let sep_y = ui.cursor().min.y;
     ui.painter().hline(block.min.x..=block.max.x, sep_y, Stroke::new(1.0, t.separator));
     ui.add_space(4.0);
-
-    // ---- a client build: a newer release is out (Update now installs it by itself on Windows)
-    if let Some(r) = p.release.clone().filter(|_| !p.release_dismissed) {
-        let title = app_title(p.app);
-        let inst = p.install.as_ref().and_then(|i| i.lock().ok().map(|s| (s.pct, s.ready, s.error.clone())));
-        egui::Frame::new().fill(t.well).stroke(Stroke::new(1.0, t.border)).corner_radius(10.0).inner_margin(Margin::same(10)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            match &inst {
-                Some((_, true, _)) => {
-                    ui.label(RichText::new(format!("Installing {title} {}…", r.version)).font(font(12.5)).strong().color(t.text));
-                    ui.label(RichText::new(format!("{title} closes now and opens again when it is done.")).font(font(11.0)).color(t.text_dim));
-                }
-                Some((pct, false, e)) if e.is_empty() => {
-                    ui.horizontal(|ui| {
-                        ui.add(egui::Spinner::new().size(12.0).color(t.accent));
-                        let p = pct.map_or(String::new(), |f| format!(" · {:.0}%", f * 100.0));
-                        ui.label(RichText::new(format!("Downloading {title} {}{p}", r.version)).font(font(12.5)).strong().color(t.text));
-                    });
-                    ui.label(RichText::new("Keep working: it installs when the download is done.").font(font(11.0)).color(t.text_dim));
-                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
-                }
-                _ => {
-                    ui.label(RichText::new(format!("{title} {} is available", r.version)).font(font(12.5)).strong().color(t.text));
-                    if let Some((_, _, e)) = &inst {
-                        ui.label(RichText::new(short(e, 160)).font(font(11.0)).color(Color32::from_rgb(0xff, 0x4d, 0x5e)));
-                    } else if !r.notes.is_empty() {
-                        ui.label(RichText::new(short(&r.notes, 140)).font(font(11.0)).color(t.text_dim));
-                    }
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        let primary = |text: &str| egui::Button::new(RichText::new(text).font(font(12.0)).strong().color(Color32::WHITE)).fill(t.accent).corner_radius(8.0);
-                        let plain = |text: &str| egui::Button::new(RichText::new(text).font(font(12.0))).corner_radius(8.0);
-                        if can_install(&r.installer) {
-                            let tip = format!("Downloads and installs {} {}, then opens it again. Save your work first.", title, r.version);
-                            if ui.add(primary(if inst.is_some() { "Try again" } else { "Update now" })).on_hover_text(tip).clicked() {
-                                p.install = Some(start_install(r.installer.clone(), r.sha256.clone(), r.size, r.version.clone(), title.clone()));
-                            }
-                            if ui.add_enabled(!r.url.is_empty(), plain("Download")).on_hover_text("Opens the download page in your browser").clicked() {
-                                open_url(&r.url);
-                            }
-                        } else if ui.add_enabled(!r.url.is_empty(), primary("Download")).on_hover_text("Opens the download page in your browser").clicked() {
-                            open_url(&r.url);
-                        }
-                        if ui.add(plain("Later")).clicked() {
-                            p.release_dismissed = true;
-                        }
-                    });
-                }
-            }
-        });
-        // the installer is ready and waits for this app to end: close (the app still asks to save open work)
-        if matches!(inst, Some((_, true, _))) && !p.closing {
-            p.closing = true;
-            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        ui.add_space(6.0);
-    }
 
     // ---- not signed in: the login screen takes the place of the chat
     if p.needs_login() {
@@ -1391,7 +1272,10 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                     for s in suggestions(p.app) {
-                        let b = egui::Button::new(RichText::new(*s).font(font(12.0)).color(t.text)).fill(t.well).stroke(Stroke::new(1.0, t.border)).corner_radius(14.0);
+                        let b = egui::Button::new(RichText::new(*s).font(font(12.0)).color(t.text))
+                            .fill(t.well)
+                            .stroke(Stroke::new(1.0, t.border))
+                            .corner_radius(14.0);
                         if ui.add(b).clicked() {
                             suggestion = Some((*s).to_string());
                         }
@@ -1410,18 +1294,26 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
                     let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
                     avatar(ui.painter(), r.center(), 11.0, t);
                     ui.add_space(4.0);
-                    egui::Frame::new().fill(t.well).corner_radius(CornerRadius { nw: 4, ne: 14, sw: 14, se: 14 }).inner_margin(Margin::symmetric(11, 8)).show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let tm = ui.input(|i| i.time);
-                            let (r, _) = ui.allocate_exact_size(vec2(26.0, 14.0), Sense::hover());
-                            for k in 0..3 {
-                                let a = 0.3 + 0.7 * ((tm * 5.0 - k as f64 * 0.8).sin().max(0.0) as f32);
-                                ui.painter().circle_filled(pos2(r.min.x + 5.0 + k as f32 * 8.0, r.center().y), 3.0, t.accent_hover.gamma_multiply(a));
-                            }
-                            let s = if p.status.is_empty() { "Thinking…" } else { p.status.as_str() };
-                            ui.label(RichText::new(s).font(font(12.0)).color(t.text_dim));
+                    egui::Frame::new()
+                        .fill(t.well)
+                        .corner_radius(CornerRadius { nw: 4, ne: 14, sw: 14, se: 14 })
+                        .inner_margin(Margin::symmetric(11, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let tm = ui.input(|i| i.time);
+                                let (r, _) = ui.allocate_exact_size(vec2(26.0, 14.0), Sense::hover());
+                                for k in 0..3 {
+                                    let a = 0.3 + 0.7 * ((tm * 5.0 - k as f64 * 0.8).sin().max(0.0) as f32);
+                                    ui.painter().circle_filled(
+                                        pos2(r.min.x + 5.0 + k as f32 * 8.0, r.center().y),
+                                        3.0,
+                                        t.accent_hover.gamma_multiply(a),
+                                    );
+                                }
+                                let s = if p.status.is_empty() { "Thinking…" } else { p.status.as_str() };
+                                ui.label(RichText::new(s).font(font(12.0)).color(t.text_dim));
+                            });
                         });
-                    });
                 });
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(50));
             }
@@ -1437,138 +1329,141 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
     let mut send = false;
     let mut stop = false;
     let mut want_pick = false;
-    let composer = egui::Frame::new().fill(t.field_bg).stroke(Stroke::new(1.0, focus_stroke)).corner_radius(14.0).inner_margin(Margin::symmetric(8, 7)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        if !p.files.is_empty() {
-            let mut gone = None;
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-                for (k, f) in p.files.iter().enumerate() {
-                    if chip(ui, t, f, true) {
-                        gone = Some(k);
+    let composer = egui::Frame::new()
+        .fill(t.field_bg)
+        .stroke(Stroke::new(1.0, focus_stroke))
+        .corner_radius(14.0)
+        .inner_margin(Margin::symmetric(8, 7))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if !p.files.is_empty() {
+                let mut gone = None;
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                    for (k, f) in p.files.iter().enumerate() {
+                        if chip(ui, t, f, true) {
+                            gone = Some(k);
+                        }
                     }
+                });
+                if let Some(k) = gone {
+                    p.files.remove(k);
                 }
-            });
-            if let Some(k) = gone {
-                p.files.remove(k);
+                ui.add_space(4.0);
+            }
+            let edit_w = ui.available_width();
+            let r = ui
+                .allocate_ui_with_layout(vec2(edit_w, INPUT_MAX_LINES as f32 * row_h + 10.0), Layout::top_down(Align::Min), |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("adzim-input-scroll")
+                        .max_height(INPUT_MAX_LINES as f32 * row_h + 10.0)
+                        .max_width(edit_w)
+                        .auto_shrink([true, true])
+                        .stick_to_bottom(true)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::TextEdit::multiline(&mut p.input)
+                                    .id_salt("adzim-input")
+                                    // Shift+Enter is the new line (a plain Enter is left for sending, below)
+                                    .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
+                                    .frame(egui::Frame::NONE)
+                                    .font(font(13.0))
+                                    .text_color(t.text)
+                                    .desired_rows(lines)
+                                    .desired_width(edit_w)
+                                    .hint_text("Message Agent…  (Shift+Enter for a new line)"),
+                            )
+                        })
+                        .inner
+                })
+                .inner;
+            p.input_focused = r.has_focus();
+            if r.has_focus() && plain && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+                send = true;
             }
             ui.add_space(4.0);
-        }
-        let edit_w = ui.available_width();
-        let r = ui
-            .allocate_ui_with_layout(vec2(edit_w, INPUT_MAX_LINES as f32 * row_h + 10.0), Layout::top_down(Align::Min), |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("adzim-input-scroll")
-                    .max_height(INPUT_MAX_LINES as f32 * row_h + 10.0)
-                    .max_width(edit_w)
-                    .auto_shrink([true, true])
-                    .stick_to_bottom(true)
-                    .show(ui, |ui| {
-                        ui.add(
-                            egui::TextEdit::multiline(&mut p.input)
-                                .id_salt("adzim-input")
-                                // Shift+Enter is the new line (a plain Enter is left for sending, below)
-                                .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
-                                .frame(egui::Frame::NONE)
-                                .font(font(13.0))
-                                .text_color(t.text)
-                                .desired_rows(lines)
-                                .desired_width(edit_w)
-                                .hint_text("Message Agent…  (Shift+Enter for a new line)"),
-                        )
+            ui.horizontal(|ui| {
+                if round_button(ui, 28.0, Glyph::Plus, None, t.text, t, true).on_hover_text("Add references: pictures, sound or documents").clicked()
+                {
+                    want_pick = true;
+                }
+                let gap = ui.spacing().item_spacing.x;
+                let room = (ui.available_width() - 30.0 - 3.0 * gap - 4.0).max(60.0);
+                let compact = room < 220.0;
+                let model_w = (room * 0.56).min(170.0);
+                let effort_w = (room - model_w - gap).clamp(40.0, 130.0);
+                let small = |s: &str| RichText::new(s).font(font(11.5)).color(t.text_dim);
+                // model and effort
+                let models = p.models();
+                let cur = p.model_id();
+                let cur_label = models.iter().find(|m| m.id == cur).map_or_else(|| "Default model".to_string(), |m| m.label.clone());
+                let mut pick_model = None;
+                egui::ComboBox::from_id_salt(("adzim-model", p.brain.clone()))
+                    .selected_text(small(&short(&cur_label, if compact { 10 } else { 22 })))
+                    .width(model_w)
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(cur.is_empty(), "Default model").clicked() {
+                            pick_model = Some(String::new());
+                        }
+                        for m in &models {
+                            if ui.selectable_label(cur == m.id, &m.label).clicked() {
+                                pick_model = Some(m.id.clone());
+                            }
+                        }
                     })
-                    .inner
-            })
-            .inner;
-        p.input_focused = r.has_focus();
-        if r.has_focus() && plain && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
-            send = true;
-        }
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            if round_button(ui, 28.0, Glyph::Plus, None, t.text, t, true).on_hover_text("Add references: pictures, sound or documents").clicked() {
-                want_pick = true;
-            }
-            let gap = ui.spacing().item_spacing.x;
-            let room = (ui.available_width() - 30.0 - 3.0 * gap - 4.0).max(60.0);
-            let compact = room < 220.0;
-            let model_w = (room * 0.56).min(170.0);
-            let effort_w = (room - model_w - gap).clamp(40.0, 130.0);
-            let small = |s: &str| RichText::new(s).font(font(11.5)).color(t.text_dim);
-            // model and effort: the owner's app only (a client build picks them for each message)
-            let client = is_client();
-            let models = if client { Vec::new() } else { p.models() };
-            let cur = p.model_id();
-            let cur_label = models.iter().find(|m| m.id == cur).map_or_else(|| "Default model".to_string(), |m| m.label.clone());
-            let mut pick_model = None;
-            if !client {
-            egui::ComboBox::from_id_salt(("adzim-model", p.brain.clone()))
-                .selected_text(small(&short(&cur_label, if compact { 10 } else { 22 })))
-                .width(model_w)
-                .show_ui(ui, |ui| {
-                    if ui.selectable_label(cur.is_empty(), "Default model").clicked() {
-                        pick_model = Some(String::new());
+                    .response
+                    .on_hover_text(format!("{} model for Agent", p.brain_label()));
+                if let Some(m) = pick_model {
+                    p.model.insert(p.brain.clone(), m);
+                    // an effort the new model lacks goes back to its default
+                    let e = p.effort_id();
+                    if !e.is_empty() && !p.efforts().contains(&e) {
+                        p.effort.remove(&p.brain);
                     }
-                    for m in &models {
-                        if ui.selectable_label(cur == m.id, &m.label).clicked() {
-                            pick_model = Some(m.id.clone());
+                    p.save_settings();
+                }
+                // effort
+                let efforts = p.efforts();
+                let cur_e = p.effort_id();
+                let shown = if cur_e.is_empty() { "default".to_string() } else { effort_label(&cur_e).to_string() };
+                let mut pick_effort = None;
+                egui::ComboBox::from_id_salt(("adzim-effort", p.brain.clone()))
+                    .selected_text(small(&if compact { shown.clone() } else { format!("Effort: {shown}") }))
+                    .width(effort_w)
+                    .show_ui(ui, |ui| {
+                        if ui.selectable_label(cur_e.is_empty(), "Default").clicked() {
+                            pick_effort = Some(String::new());
+                        }
+                        for e in &efforts {
+                            if ui.selectable_label(cur_e == *e, effort_label(e)).clicked() {
+                                pick_effort = Some(e.clone());
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text("Effort: how deeply the AI thinks (higher = more careful, slower)");
+                if let Some(e) = pick_effort {
+                    if e.is_empty() {
+                        p.effort.remove(&p.brain);
+                    } else {
+                        p.effort.insert(p.brain.clone(), e);
+                    }
+                    p.save_settings();
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if p.busy {
+                        if round_button(ui, 30.0, Glyph::Stop, Some(t.accent), Color32::WHITE, t, true).on_hover_text("Stop").clicked() {
+                            stop = true;
+                        }
+                    } else {
+                        let can_send = !p.input.trim().is_empty() || !p.files.is_empty();
+                        if round_button(ui, 30.0, Glyph::Up, Some(t.accent), Color32::WHITE, t, can_send).on_hover_text("Send (Enter)").clicked() {
+                            send = true;
                         }
                     }
-                })
-                .response
-                .on_hover_text(format!("{} model for Agent", p.brain_label()));
-            if let Some(m) = pick_model {
-                p.model.insert(p.brain.clone(), m);
-                // an effort the new model lacks goes back to its default
-                let e = p.effort_id();
-                if !e.is_empty() && !p.efforts().contains(&e) {
-                    p.effort.remove(&p.brain);
-                }
-                p.save_settings();
-            }
-            // effort
-            let efforts = p.efforts();
-            let cur_e = p.effort_id();
-            let shown = if cur_e.is_empty() { "default".to_string() } else { effort_label(&cur_e).to_string() };
-            let mut pick_effort = None;
-            egui::ComboBox::from_id_salt(("adzim-effort", p.brain.clone()))
-                .selected_text(small(&if compact { shown.clone() } else { format!("Effort: {shown}") }))
-                .width(effort_w)
-                .show_ui(ui, |ui| {
-                    if ui.selectable_label(cur_e.is_empty(), "Default").clicked() {
-                        pick_effort = Some(String::new());
-                    }
-                    for e in &efforts {
-                        if ui.selectable_label(cur_e == *e, effort_label(e)).clicked() {
-                            pick_effort = Some(e.clone());
-                        }
-                    }
-                })
-                .response
-                .on_hover_text("Effort: how deeply the AI thinks (higher = more careful, slower)");
-            if let Some(e) = pick_effort {
-                if e.is_empty() {
-                    p.effort.remove(&p.brain);
-                } else {
-                    p.effort.insert(p.brain.clone(), e);
-                }
-                p.save_settings();
-            }
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if p.busy {
-                    if round_button(ui, 30.0, Glyph::Stop, Some(t.accent), Color32::WHITE, t, true).on_hover_text("Stop").clicked() {
-                        stop = true;
-                    }
-                } else {
-                    let can_send = !p.input.trim().is_empty() || !p.files.is_empty();
-                    if round_button(ui, 30.0, Glyph::Up, Some(t.accent), Color32::WHITE, t, can_send).on_hover_text("Send (Enter)").clicked() {
-                        send = true;
-                    }
-                }
+                });
             });
         });
-    });
     let measured = composer.response.rect.height();
     if (measured - p.composer_h).abs() > 0.5 {
         p.composer_h = measured;
@@ -1594,14 +1489,15 @@ fn contents(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) -> bool {
         painter.rect_stroke(r, 12.0, Stroke::new(2.0, t.accent), StrokeKind::Inside);
         painter.text(r.center(), Align2::CENTER_CENTER, "Drop to attach as references", font(13.0), t.text);
     }
-    let dropped: Vec<String> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_string_lossy().into_owned()).filter(|p| !p.is_empty()).collect());
+    let dropped: Vec<String> =
+        ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_string_lossy().into_owned()).filter(|p| !p.is_empty()).collect());
     if !dropped.is_empty() && ui.ctx().input(|i| i.pointer.hover_pos()).is_none_or(|q| full.contains(q)) {
         p.attach(dropped);
     }
     close
 }
 
-/// The login screen: Claude (a client build) or ChatGPT is signed in to in the browser (the brain runs `claude auth login`
+/// The login screen: Claude or ChatGPT is signed in to in the browser (the brain runs `claude auth login`
 /// or `codex login` with no window), and the panel follows it through `login.json`. The editor never sees a terminal.
 fn login_screen(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) {
     let waiting = p.login_state == "waiting";
@@ -1615,11 +1511,7 @@ fn login_screen(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) {
         ui.label(RichText::new(format!("Sign in to {name}")).font(font(16.0)).strong().color(t.text));
         ui.add_space(4.0);
         ui.label(
-            RichText::new(if is_client() {
-                format!("{} uses two AI brains: Claude for design work, ChatGPT for the rest.\nSign in to {name} once on this computer: it opens in your browser.", bot_name())
-            } else {
-                format!("Works with your own {name} account.\nSign in once on this computer: it opens in your browser.")
-            })
+            RichText::new(format!("Works with your own {name} account.\nSign in once on this computer: it opens in your browser."))
                 .font(font(12.0))
                 .color(t.text_dim),
         );
@@ -1636,7 +1528,8 @@ fn login_screen(ui: &mut egui::Ui, p: &mut Panel, t: &Tokens) {
                 ui.label(RichText::new(&p.login_detail).font(font(11.0)).color(t.text_dim));
             }
             ui.add_space(12.0);
-            let again = egui::Button::new(RichText::new("Open the sign-in page again").font(font(12.0))).corner_radius(8.0).min_size(vec2(220.0, 30.0));
+            let again =
+                egui::Button::new(RichText::new("Open the sign-in page again").font(font(12.0))).corner_radius(8.0).min_size(vec2(220.0, 30.0));
             if ui.add_enabled(!p.login_url.is_empty(), again).on_hover_text("If the browser did not open, or you closed it").clicked() {
                 open_url(&p.login_url);
             }
@@ -1710,7 +1603,6 @@ pub fn show(ctx: &egui::Context, app: &'static str) {
         p.open = !p.open;
     }
     p.poll(false);
-    p.release_tick();
     if p.open {
         p.ensure_brain();
         window(ctx, p);
@@ -1719,10 +1611,9 @@ pub fn show(ctx: &egui::Context, app: &'static str) {
     }
     let busy = p.busy || !p.pending.is_empty();
     let t = Tokens::of(&ctx.global_style().visuals);
-    egui::Area::new(egui::Id::unique("adzim_button"))
-        .anchor(Align2::RIGHT_BOTTOM, vec2(-14.0, -34.0))
-        .order(egui::Order::Foreground)
-        .show(ctx, |ui| {
+    egui::Area::new(egui::Id::unique("adzim_button")).anchor(Align2::RIGHT_BOTTOM, vec2(-14.0, -34.0)).order(egui::Order::Foreground).show(
+        ctx,
+        |ui| {
             let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
             let fill = if resp.hovered() { t.accent_hover } else { t.accent };
             robot(ui.painter(), rect.center(), 16.0, fill);
@@ -1732,103 +1623,9 @@ pub fn show(ctx: &egui::Context, app: &'static str) {
             if resp.on_hover_text(format!("Agent ({SHORTCUT})")).clicked() {
                 p.open = !p.open;
             }
-        });
+        },
+    );
     if p.open || busy {
         ctx.request_repaint_after(std::time::Duration::from_secs_f32(POLL_SECS));
     }
-}
-
-// ---- AiClient's "Update now" (Windows): the new installer is downloaded and checked here, the app closes (the editor
-// can still save), and once it is gone the installer runs by itself (/SILENT: a progress window, no questions). It
-// closes the other AiClient app if that is open, installs over this version and opens this app again (/RELAUNCH).
-
-/// An update being installed: how much of the installer is here, it is ready (the app now closes), or what went wrong.
-#[derive(Debug, Default)]
-pub struct Install {
-    pub pct: Option<f32>,
-    pub ready: bool,
-    pub error: String,
-}
-
-pub type InstallState = std::sync::Arc<std::sync::Mutex<Install>>;
-
-/// Starts "Update now": downloads `installer` (`size` bytes, `sha256` from latest.json) in the background, checks it,
-/// and leaves a hidden PowerShell waiting for this process to end, which then runs it and reopens `app`.
-pub fn start_install(installer: String, sha256: String, size: u64, version: String, app: String) -> InstallState {
-    let state: InstallState = std::sync::Arc::default();
-    let st = state.clone();
-    let fail = move |st: &InstallState, e: String| {
-        if let Ok(mut s) = st.lock() {
-            s.error = e;
-        }
-    };
-    let _ = std::thread::Builder::new().name("aiclient-install".into()).spawn(move || {
-        let safe = |s: &str| s.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.').collect::<String>();
-        let dest = std::env::temp_dir().join(format!("AiClient-Setup-{}.exe", safe(&version)));
-        let _ = std::fs::remove_file(&dest);
-        let mut c = std::process::Command::new("curl");
-        c.args(["-fsSL", "--max-time", "1800", "-o"]).arg(&dest).arg(&installer).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        let Ok(mut child) = install_no_window(&mut c).spawn() else { return fail(&st, "Could not start the download (curl).".into()) };
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(s)) => break s,
-                Ok(None) => {
-                    let got = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
-                    if let Ok(mut s) = st.lock() {
-                        s.pct = (size > 0).then(|| (got as f32 / size as f32).min(1.0));
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(300));
-                }
-                Err(e) => return fail(&st, format!("The download stopped: {e}")),
-            }
-        };
-        if !status.success() {
-            return fail(&st, "The download did not finish. Check the internet connection and try again.".into());
-        }
-        // the file is the one latest.json names (its SHA-256), not a broken or swapped download
-        let q = |s: &str| s.replace('\'', "''");
-        let path = dest.to_string_lossy().to_string();
-        if !sha256.is_empty() {
-            let mut h = std::process::Command::new("powershell.exe");
-            h.args(["-NoProfile", "-Command", &format!("(Get-FileHash -LiteralPath '{}' -Algorithm SHA256).Hash", q(&path))]);
-            let got = install_no_window(&mut h).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
-            if !got.eq_ignore_ascii_case(sha256.trim()) {
-                let _ = std::fs::remove_file(&dest);
-                return fail(&st, "The downloaded update did not match its checksum, so it was not installed.".into());
-            }
-        }
-        let script = format!(
-            "Wait-Process -Id {} -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2; Start-Process -FilePath '{}' -ArgumentList '/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/RELAUNCH=\"{}\"'",
-            std::process::id(),
-            q(&path),
-            q(&app).replace('"', "")
-        );
-        let mut w = std::process::Command::new("powershell.exe");
-        w.args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        match install_no_window(&mut w).spawn() {
-            Ok(_) => {
-                if let Ok(mut s) = st.lock() {
-                    s.pct = Some(1.0);
-                    s.ready = true;
-                }
-            }
-            Err(e) => fail(&st, format!("Could not start the installer: {e}")),
-        }
-    });
-    state
-}
-
-/// Hides the console window of a program started for the update (Windows).
-fn install_no_window(c: &mut std::process::Command) -> &mut std::process::Command {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    c
-}
-
-/// "Update now" is offered: Windows (the installer is a Windows program) and a latest.json that names the installer.
-pub fn can_install(installer: &str) -> bool {
-    cfg!(windows) && installer.starts_with("https://")
 }

@@ -1,6 +1,6 @@
-# AiClient's Windows launcher for VectorAI ("VectorAI (Client).exe"): app-launcher.zsh's job on Windows. Std only, its
-# own workspace. Copied from filmcraft-adzim/adzim/launcher (PremiereAI (Client)) and adapted: VectorAI's panel starts
-# the brain itself.
+# VectorAI's Windows launcher ("VectorAI.exe" in AILauncher): app-launcher.zsh's job on Windows. Std only, its own
+# workspace (the package keeps its old name: adzim/build-windows.ps1 copies aiclient-launcher.exe). VectorAI's panel
+# starts the brain itself.
 #   cargo build --release --manifest-path adzim/launcher/Cargo.toml --target x86_64-pc-windows-msvc
 [package]
 name = "aiclient-launcher"

@@ -1,6 +1,6 @@
-//! AiClient's launcher for VectorAI on Windows: what `adzim/app-launcher.zsh` does on the Mac.
+//! VectorAI's launcher on Windows: what `adzim/app-launcher.zsh` does on the Mac.
 //!
-//! Installed as `<App>\VectorAI (Client).exe` beside the engine (`vectorcraft.exe`), `adzim\` (the brain
+//! Installed as `<App>\VectorAI.exe` beside the engine (`vectorcraft.exe`), `adzim\` (the brain
 //! `kraf_otak.py`, `build.json`, `vectorcraft-cli.exe`) and `tools\` (uv.exe, ffmpeg.exe; Claude Code is installed by the panel's first sign-in). It:
 //! 1. reads `adzim\build.json`: `app_name`, `port`, `engine`;
 //! 2. keeps the engine's settings in `%APPDATA%\<app_name>` and Adzim's chat in its `adzim\`, and starts the chat empty;
@@ -82,11 +82,9 @@ fn main() {
     let exe = std::env::current_exe().expect("own path");
     let here = exe.parent().expect("own folder").to_path_buf();
     let build = std::fs::read_to_string(here.join("adzim").join("build.json")).unwrap_or_default();
-    let app = field(&build, "app_name").filter(|s| !s.is_empty()).unwrap_or_else(|| "VectorAI (Client)".into());
-    let port: u16 = field(&build, "port").and_then(|p| p.parse().ok()).unwrap_or(7996);
+    let app = field(&build, "app_name").filter(|s| !s.is_empty()).unwrap_or_else(|| "VectorAI".into());
+    let port: u16 = field(&build, "port").and_then(|p| p.parse().ok()).unwrap_or(7994);
     let engine = here.join(field(&build, "engine").filter(|s| !s.is_empty()).unwrap_or_else(|| "vectorcraft.exe".into()));
-    // a client build (AiClient) or the editor's own app on Windows (adzim/build-windows.ps1: "client": false)
-    let client = field(&build, "client").as_deref() != Some("false");
 
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| here.clone());
     let data = base.join(&app);
@@ -142,9 +140,6 @@ fn main() {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(log_file(&app_log));
-    if client {
-        app_cmd.env("ADZIM_CLIENT", "1");
-    }
     let status = app_cmd.spawn().and_then(|mut c| c.wait());
     if let Err(e) = &status {
         alert(&app, &format!("{app} could not start: {e}\n{}", engine.display()));

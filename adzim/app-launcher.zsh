@@ -7,13 +7,6 @@ NAME="VectorAI"
 DIR="$HOME/Library/Application Support/VektorKraf/adzim"
 PORT=${VEKTORKRAF_PORT:-7994}
 OUTDIR="$HOME/Adzim/VectorAI"
-# AiClient (make_app.sh --client fills CLIENT_NAME in): its own data folder and port, Claude only
-CLIENT_NAME=""
-if [[ -n $CLIENT_NAME ]]; then
-  NAME=$CLIENT_NAME
-  export ADZIM_CLIENT=1 VECTORCRAFT_CONFIG_DIR="$HOME/Library/Application Support/$CLIENT_NAME"
-  DIR="$VECTORCRAFT_CONFIG_DIR/adzim"; PORT=${VEKTORKRAF_PORT:-7996}
-fi
 export ADZIM_DIR="$DIR"
 
 # Apps opened from Finder or Spotlight get a bare PATH: add the places claude, codex and python3 live
