@@ -17,6 +17,12 @@ token in the app's environment, which this program inherits)."""
 import json, os, platform, re, shutil, signal, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
+# the log (this program's stdout, a file) in UTF-8, not the PC's code page (cp1252 on Windows): a message or an answer
+# with a character cp1252 lacks (an emoji, most scripts) would otherwise stop the brain when it is logged
+for _s in (sys.stdout, sys.stderr):
+    try: _s.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError): pass
+
 # key = the MCP server's name (tools are mcp__<key>__*), cli = beside the app in Contents/MacOS, name = what the editor
 # sees (the app was renamed; the internal name keeps its data folder, guide file and bundle id)
 APPS = {
@@ -203,8 +209,9 @@ def watch_stop(p):
 
 def run_claude(prompt, session, images=(), model="", effort=""):
     mcp = {"mcpServers": {A["key"]: {"command": CLI, "args": A["args"](PORT), "env": mcp_env()}}}
+    model = model or os.environ.get("ADZIM_CLAUDE_MODEL", "")   # none: the account's own default (each plan has its own)
     args = [exe("claude"), "-p", prompt, "--output-format", "stream-json", "--verbose",
-            "--model", model or os.environ.get("ADZIM_CLAUDE_MODEL", "opus"), *(["--effort", effort] if effort else []),
+            *(["--model", model] if model else []), *(["--effort", effort] if effort else []),
             "--strict-mcp-config", "--mcp-config", json.dumps(mcp),
             "--allowedTools", f"mcp__{A['key']},Read,Glob,Grep,WebSearch,WebFetch",
             "--add-dir", str(Path.home()),
@@ -379,6 +386,41 @@ def needs_login(err):
     return any(w in e for w in ("log in", "login", "logged in", "not authenticated", "unauthorized", "401 ", "sign in"))
 
 
+# ---- any account, any plan: the models (and effort levels) a brain offers differ by account, so a pick this account
+# can't use is tried again with the account's own default, and a brain this computer isn't signed in to hands the
+# message to the other one
+MODEL_WORDS = ("model", "not supported", "unsupported", "not available", "unavailable", "does not have access",
+               "no access", "upgrade", "your plan", "effort")
+
+
+def model_refused(err):
+    """an error that means the picked model or effort is not one this account offers"""
+    e = str(err).lower()
+    return not needs_login(e) and any(w in e for w in MODEL_WORDS)
+
+
+SIGNED = {}
+
+
+def signed_in(brain):
+    """whether this computer is signed in to the brain, with any account (read again after a minute)"""
+    t, ok = SIGNED.get(brain, (0.0, False))
+    if time.time() - t < 60: return ok
+    cmd = [exe("claude"), "auth", "status", "--text"] if brain == "claude" else [exe("codex"), "login", "status"]
+    try: ok = subprocess.run(cmd, capture_output=True, timeout=30, **NO_WINDOW).returncode == 0
+    except Exception: ok = False
+    SIGNED[brain] = (time.time(), ok)
+    return ok
+
+
+def to_signed_in(brain, model, effort):
+    """(brain, model, effort), or the other brain at its defaults when only that one is signed in"""
+    other = "chatgpt" if brain == "claude" else "claude"
+    if not signed_in(brain) and signed_in(other):
+        log(f"{brain} is not signed in on this computer: {other} answers"); return other, "", ""
+    return brain, model, effort
+
+
 # ---- the sign-in, without a terminal: ChatGPT (`codex login`) in the owner's app, and Claude too (`claude auth login`;
 # Claude Code is installed first, with Anthropic's own installer, if this computer has none) in a client build. The
 # panel drops a flag file (login, logout: its text names the brain), the login runs here with no window and opens the
@@ -513,9 +555,9 @@ def newest_sol():
 
 
 def route(texts):
-    """(brain, model, effort) for a message in the client build"""
-    if wants_design(" ".join(texts)): return "claude", "opus", "medium"
-    return "chatgpt", newest_sol(), ""
+    """(brain, model, effort) for a message in the client build; the other brain when only that one is signed in"""
+    if wants_design(" ".join(texts)): return to_signed_in("claude", "opus", "medium")
+    return to_signed_in("chatgpt", newest_sol(), "")
 
 
 # ---------------------------------------------------------------- AiClient Monitor (the editor's own Mac app)
@@ -673,7 +715,14 @@ def main():
                 CHAT.add("note", gated)
             else:
                 run = run_claude if brain == "claude" else run_codex
-                text, sid, usage = run(prompt, sessions.get(brain), images, model, effort)
+                try:
+                    text, sid, usage = run(prompt, sessions.get(brain), images, model, effort)
+                except RuntimeError as e:
+                    # a model or effort this account's plan doesn't offer: once more with the account's own defaults
+                    if not (model or effort) or not model_refused(e): raise
+                    log(f"{brain}: {model or '(default model)'} {effort or ''} refused ({e}); again with this account's defaults")
+                    model, effort = "", ""
+                    text, sid, usage = run(prompt, sessions.get(brain), images, model, effort)
                 if usage: publish_usage(brain, usage)
                 sessions[brain] = sid; sessions["last"] = brain; last_brain = brain
                 write_json(DIR / "sessions.json", sessions)
