@@ -213,7 +213,8 @@ def run_claude(prompt, session, images=(), model="", effort=""):
     args = [exe("claude"), "-p", prompt, "--output-format", "stream-json", "--verbose",
             *(["--model", model] if model else []), *(["--effort", effort] if effort else []),
             "--strict-mcp-config", "--mcp-config", json.dumps(mcp),
-            "--allowedTools", f"mcp__{A['key']},Read,Glob,Grep,WebSearch,WebFetch",
+            # full access, as the editor chose: every tool (shell, files, the web) without asking
+            "--dangerously-skip-permissions",
             "--add-dir", str(Path.home()),
             "--settings", '{"disableAllHooks":true}', "--disable-slash-commands"]
     if session: args += ["--resume", session]
@@ -266,7 +267,9 @@ def run_codex(prompt, thread, images=(), model="", effort=""):
     if model or os.environ.get("ADZIM_CODEX_MODEL"): cfg += ["-m", model or os.environ["ADZIM_CODEX_MODEL"]]
     if effort: cfg += ["-c", f'model_reasoning_effort="{effort}"']
     pics = [a for i in images for a in ("-i", str(i))]
-    base = [exe("codex"), "exec", "--json", "--ignore-user-config", "--skip-git-repo-check", "-s", "read-only", "-C", str(WORK), "-o", out, *cfg, *pics]
+    # full access, as the editor chose: shell commands and files anywhere, with no sandbox and no approvals
+    base = [exe("codex"), "exec", "--json", "--ignore-user-config", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox",
+            "-C", str(WORK), "-o", out, *cfg, *pics]
     args = base + (["resume", thread, prompt] if thread else [prompt])
     p = subprocess.Popen(args, cwd=WORK, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          encoding="utf-8", errors="replace", **NO_WINDOW)
