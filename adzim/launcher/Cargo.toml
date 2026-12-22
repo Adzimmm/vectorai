@@ -1,4 +1,4 @@
-# VectorAI's Windows launcher ("VectorAI.exe" in AILauncher): app-launcher.zsh's job on Windows. Std only, its own
+# VectorAI's Windows launcher ("VectorAI.exe" in AI Suite): app-launcher.zsh's job on Windows. Std only, its own
 # workspace (the package keeps its old name: adzim/build-windows.ps1 copies aiclient-launcher.exe). VectorAI's panel
 # starts the brain itself.
 #   cargo build --release --manifest-path adzim/launcher/Cargo.toml --target x86_64-pc-windows-msvc
