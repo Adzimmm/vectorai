@@ -22,8 +22,11 @@ open through the `mcp__vectorcraft__*` tools, which drive that same window. Ever
 - Keep everything editable: text as text objects, shapes as shapes and paths, colours as fills and strokes. Name
   layers and groups ("Logo", "Tajuk", "Latar").
 - Sizes: 4:5 feed 1080x1350, 9:16 1080x1920, 1:1 1080x1080, 16:9 1920x1080.
-- No AI image generation and no paid image services. Use the editor's own files, or real material with its credit
-  (Wikimedia Commons). Never invent brand logos.
+- Generate a picture only when the editor asks for one ("Pictures you generate", below). Then place the saved file
+  yourself with the command `file.place` `{path, link: false}`, and scale and move it to fit the artboard. Check with
+  inspect_document and render_preview that it is there. It stays a picture, not paths: say so when they need vectors,
+  or trace it if they ask. Otherwise use the editor's own files, or real material with its credit (Wikimedia Commons).
+  No paid image services. Never invent brand logos.
 
 ## Look at the result
 - After a drawing or layout change, export a PNG of the artboard to `<finished folder>/.lihat.png` and Read it before
