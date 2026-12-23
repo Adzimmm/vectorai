@@ -52,6 +52,8 @@ impl eframe::App for App {
         // Symbol-font characters a keyboard tool typed (NHM Writer legacy Tamil).
         #[cfg(windows)]
         super::windows_symbol_chars::raw_input_hook(raw);
+        // VectorAI: Esc in the Agent's chat box leaves the box, not the selection
+        crate::adzim_panel::take_escape(raw);
         self.app.raw_input(ctx, raw);
         file_access::unconfined(|| {
             embed::before_input(ctx, |mut out| {
