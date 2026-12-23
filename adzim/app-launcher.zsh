@@ -20,7 +20,7 @@ fi
 # this app's own brain left from a crash (its pid file, written by the panel; another VectorAI's brain is not touched)
 if [[ -s "$DIR/brain.pid" ]]; then
   BPID=$(<"$DIR/brain.pid")
-  [[ $BPID == <-> ]] && ps -p $BPID -o command= 2>/dev/null | grep -q kraf_otak.py && kill $BPID 2>/dev/null
+  [[ $BPID == <-> ]] && ps -p $BPID -o command= 2>/dev/null | grep -qE '(agent_boot|kraf_otak)\.py' && kill $BPID 2>/dev/null
   rm -f "$DIR/brain.pid"
 fi
 # A fresh start begins with an empty chat (the brain clears it when the app quits, too)

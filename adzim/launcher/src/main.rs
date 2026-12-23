@@ -92,6 +92,24 @@ fn running(engine: &Path) -> bool {
     }
 }
 
+/// Whether this app is open from any of its folders. One PC can have it twice (AI Suite's and the app's own setup), and
+/// both use the same settings and the same brain: `engines.txt` in `dir` names every engine file that was started.
+fn open_anywhere(dir: &Path, engine: &Path) -> bool {
+    let list = dir.join("engines.txt");
+    let known = std::fs::read_to_string(&list).unwrap_or_default();
+    let mut paths: Vec<&str> = known.lines().filter(|l| Path::new(l).is_file()).collect();
+    let me = engine.to_string_lossy();
+    if !paths.contains(&me.as_ref()) {
+        paths.push(&me);
+        // whole or not at all: another copy may be reading it
+        let new = dir.join(format!("engines.{}.tmp", std::process::id()));
+        if std::fs::write(&new, paths.join("\n")).is_ok() && std::fs::rename(&new, &list).is_err() {
+            let _ = std::fs::remove_file(&new);
+        }
+    }
+    paths.iter().any(|p| running(Path::new(p)))
+}
+
 /// Whether any program with the engine's file name is running.
 fn name_running(engine: &Path) -> bool {
     let name = engine.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -177,7 +195,7 @@ fn main() {
     let _ = std::fs::create_dir_all(home.join("Adzim").join("VectorAI")); // where Adzim puts finished files
 
     // open already: it gets the files (it may only just have been started: its channel answers within seconds)
-    if running(&engine) {
+    if open_anywhere(&dir, &engine) {
         let files = files();
         let start = Instant::now();
         let given = !files.is_empty()
@@ -287,6 +305,19 @@ mod tests {
         let copy = dir.join(me.file_name().unwrap());
         std::fs::copy(&me, &copy).unwrap();
         assert!(running(&me) && !running(&copy));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_second_copy_of_the_app_sees_the_first_one_open() {
+        let dir = std::env::temp_dir().join(format!("vektorkraf-two-copies-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // this test's own program is the open copy; the other one is a copy of it that does not run
+        let me = std::env::current_exe().unwrap();
+        let copy = dir.join(me.file_name().unwrap());
+        std::fs::copy(&me, &copy).unwrap();
+        assert!(!open_anywhere(&dir, &copy), "nothing is open yet");
+        assert!(open_anywhere(&dir, &me) && open_anywhere(&dir, &copy));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
